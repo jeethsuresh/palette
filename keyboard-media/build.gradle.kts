@@ -8,6 +8,7 @@ android {
     lint { abortOnError = true }
 }
 dependencies {
+    implementation(project(":studio-ui"))
     implementation(project(":media-core"))
     implementation("androidx.core:core-ktx:1.16.0")
     testImplementation("junit:junit:4.13.2")

@@ -17,6 +17,7 @@ import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import cool.gravitas.palette.media.*
+import cool.gravitas.palette.ui.StudioStyle as S
 import java.util.concurrent.Executors
 
 /** Browses finished assets. Editors and future network providers never run inside the IME. */
@@ -30,18 +31,20 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
     private val prompt = TextView(context)
     private val results = GridLayout(context).apply { columnCount = 4 }
     private val status = TextView(context)
-    private val toggle = Button(context)
+    private val toggle = S.button(context, "Stickers", icon = "sparkle") { if (searching) close() else open() }
+    private val filterButtons = mutableMapOf<LibraryFilter, Button>()
     var searching = false
         private set
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(Color.rgb(241, 242, 233))
+        setBackgroundColor(S.paper)
+        setPadding(dp(8), dp(6), dp(8), dp(4))
         val row = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         toggle.text = "Stickers"
         toggle.contentDescription = "Open Palette stickers"
-        toggle.setOnClickListener { if (searching) close() else open() }
-        row.addView(toggle, LayoutParams(0, dp(48), 1f))
+        toggle.background = S.ripple(context, S.lilac, 16)
+        row.addView(toggle, LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
         row.addView(button("Manage") {
             context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
                 it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -49,19 +52,21 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
             }
         }, LayoutParams(dp(100), dp(48)))
         addView(row)
-        prompt.setTextColor(Color.rgb(33, 53, 39)); prompt.textSize = 14f
+        prompt.setTextColor(S.ink); prompt.textSize = 14f; prompt.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         prompt.setPadding(dp(12), dp(4), dp(12), dp(4))
         prompt.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         body.addView(prompt)
         val filters = LinearLayout(context)
         listOf("All" to LibraryFilter.ALL, "Favorites" to LibraryFilter.FAVORITES, "Recent" to LibraryFilter.RECENT).forEach { (title, value) ->
-            filters.addView(button(title) { filter = value; refresh() }, LayoutParams(0, dp(44), 1f))
+            val filterButton = button(title) { filter = value; refresh() }
+            filterButtons[value] = filterButton
+            filters.addView(filterButton, LayoutParams(0, dp(44), 1f).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) })
         }
-        body.addView(filters)
-        status.textSize = 13f; status.setTextColor(Color.rgb(33, 53, 39))
+        body.addView(filters, LayoutParams(-1, dp(52)))
+        status.textSize = 12f; status.setTextColor(S.muted)
         status.setPadding(dp(12), dp(2), dp(12), dp(2))
         body.addView(status)
-        body.addView(ScrollView(context).apply { addView(results) }, LayoutParams(LayoutParams.MATCH_PARENT, dp(136)))
+        body.addView(ScrollView(context).apply { addView(results, LayoutParams(-1, -2)) }, LayoutParams(LayoutParams.MATCH_PARENT, dp(152)))
         addView(body)
     }
 
@@ -85,7 +90,8 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
     private fun open() {
         if (!unlocked()) return
         searching = true; query = ""; filter = LibraryFilter.ALL
-        toggle.text = "ABC · Close stickers"; toggle.contentDescription = "Close stickers and return to typing"
+        toggle.text = "ABC · Back to keys"; toggle.contentDescription = "Close stickers and return to typing"
+        S.select(toggle, true)
         body.visibility = VISIBLE
         changed.run(); refresh()
     }
@@ -95,6 +101,8 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
         val wasOpen = searching
         searching = false; query = ""
         toggle.text = "Stickers"; toggle.contentDescription = "Open Palette stickers"
+        toggle.background = S.ripple(context, S.lilac, 16); toggle.setTextColor(S.ink)
+        toggle.compoundDrawablesRelative.filterNotNull().forEach { it.setTint(S.ink) }
         body.visibility = GONE; results.removeAllViews(); prompt.text = ""; status.text = ""
         if (wasOpen) changed.run()
     }
@@ -105,6 +113,7 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
     private fun refresh() {
         if (!searching || !unlocked()) { close(); return }
         val ticket = ++generation
+        filterButtons.forEach { (value, button) -> S.select(button, value == filter) }
         prompt.text = if (query.isEmpty()) "Search stickers · type below" else "Search stickers: $query"
         val requestedQuery = query; val requestedFilter = filter
         worker.execute {
@@ -120,21 +129,22 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
                         entries.isEmpty() -> "No stickers here yet. Create or import one in Palette."
                         else -> "Tap to insert · hold to favorite"
                     }
-                    images.forEach { (item, bitmap) ->
+                    images.forEachIndexed { index, (item, bitmap) ->
                         results.addView(ImageButton(context).apply {
                             setImageBitmap(bitmap); scaleType = ImageView.ScaleType.FIT_CENTER
                             setPadding(dp(8), dp(5), dp(8), dp(5))
-                            setBackgroundColor(Color.TRANSPARENT)
+                            background = S.ripple(context, S.tiles[index % S.tiles.size], 18)
                             contentDescription = "${item.name}${if (item.favorite) ", favorite" else ""}"
-                            setOnClickListener { insert(item) }
+                            setOnClickListener { performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); insert(item) }
                             setOnLongClickListener {
                                 worker.execute {
                                     try { repository.toggleFavorite(item.id); post { if (searching && ticket == generation) refresh() } }
                                     catch (_: Exception) { post { message("Could not update favorite") } }
                                 }; true
                             }
-                        }, GridLayout.LayoutParams().apply { width = dp(78); height = dp(66) })
+                        }, cell())
                     }
+                    repeat((4 - images.size % 4) % 4) { results.addView(Space(context), cell()) }
                 }
             } catch (_: Exception) { post { if (ticket == generation) status.text = "Library unavailable. Close and reopen stickers to retry." } }
         }
@@ -164,7 +174,8 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
     }
 
     private fun message(text: String) { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() }
-    private fun button(title: String, action: () -> Unit) = Button(context).apply { text = title; textSize = 12f; isAllCaps = false; setOnClickListener { action() } }
+    private fun cell() = GridLayout.LayoutParams().apply { width = 0; height = dp(74); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(dp(3), dp(3), dp(3), dp(3)) }
+    private fun button(title: String, action: () -> Unit) = S.button(context, title, action = action).apply { textSize = 12f; setPadding(dp(8), dp(6), dp(8), dp(6)) }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     companion object { private val worker = Executors.newSingleThreadExecutor() }
 }

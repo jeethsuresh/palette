@@ -19,6 +19,8 @@ import cool.gravitas.navigation.GravitasEdgeNavigation
 import cool.gravitas.navigation.NavigationHistory
 import cool.gravitas.palette.media.*
 import cool.gravitas.palette.stickers.*
+import cool.gravitas.palette.ui.StudioStyle as S
+import cool.gravitas.palette.ui.StudioArtView
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -32,6 +34,7 @@ internal class Session {
     var page = 0
     var filter = LibraryFilter.ALL
     var busy = false
+    var celebrateSave = false
     var notice: String? = null
     var changed: (() -> Unit)? = null
 }
@@ -45,9 +48,6 @@ class MainActivity : Activity() {
     private var libraryGrid: LinearLayout? = null
     private var libraryCount: TextView? = null
     private val libraryObserver = MediaRepository.Observer { reloadLibrary() }
-    private val ink = Color.rgb(36, 48, 38)
-    private val green = Color.rgb(73, 109, 84)
-    private val cream = Color.rgb(247, 245, 239)
     private val notifyUi: () -> Unit = { if (!isDestroyed) render() }
 
     override fun onCreate(state: Bundle?) {
@@ -83,10 +83,10 @@ class MainActivity : Activity() {
         out.putString("screen", destination.screen); out.putString("id", destination.id)
         if (destination.screen == "editor") session.drafts[destination.id]?.let { draft ->
             val folder = File(cacheDir, "draft-${draft.id}").apply { mkdirs() }
-            File(folder, "source.png").outputStream().use { draft.document.source.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            File(folder, "mask").writeBytes(draft.document.mask)
+            StickerDraftFiles.save(folder, draft.document)
             out.putString("draft", draft.id); out.putString("name", draft.name)
             out.putString("tags", draft.tags); out.putString("collection", draft.collection); out.putInt("outline", draft.document.outline)
+            out.putString("tool", draft.tool.name); out.putInt("brush", draft.brushSize); out.putBoolean("subtractMask", draft.subtractMask)
         }
     }
 
@@ -95,9 +95,10 @@ class MainActivity : Activity() {
             val id = state.getString("draft")
             if (id != null && UUID.fromString(id).toString() == id) {
                 val folder = File(cacheDir, "draft-$id")
-                val bitmap = requireNotNull(BitmapFactory.decodeFile(File(folder, "source.png").path))
-                val document = StickerDocument(bitmap).apply { restoreMask(File(folder, "mask").readBytes()); outline = state.getInt("outline", 10) }
-                session.drafts[id] = StickerDraft(id, document, state.getString("name").orEmpty(), state.getString("tags").orEmpty(), state.getString("collection") ?: "My stickers")
+                val document = StickerDraftFiles.load(folder).apply { outline = state.getInt("outline", 10) }
+                session.drafts[id] = StickerDraft(id, document, state.getString("name").orEmpty(), state.getString("tags").orEmpty(), state.getString("collection") ?: "My stickers",
+                    tool = runCatching { EditorTool.valueOf(state.getString("tool") ?: "MASK") }.getOrDefault(EditorTool.MASK),
+                    brushSize = state.getInt("brush", 36).coerceIn(5, 75), subtractMask = state.getBoolean("subtractMask"))
                 session.history.visit(Destination("editor", id))
             } else if (state.getString("screen") == "detail") {
                 val selected = state.getString("id").orEmpty()
@@ -113,7 +114,7 @@ class MainActivity : Activity() {
                 main.post {
                     session.items = items
                     if (!isDestroyed && session.history.current.screen == "library") {
-                        libraryCount?.text = "${items.size} stickers · On this device"
+                        libraryCount?.text = collectionCount()
                         fillGrid()
                     }
                 }
@@ -152,74 +153,92 @@ class MainActivity : Activity() {
         if (isDestroyed) return
         libraryGrid = null
         libraryCount = null
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(cream); setPadding(dp(20), dp(12), dp(20), dp(12)) }
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(S.paper); setPadding(dp(20), dp(10), dp(20), dp(12)) }
         setContentView(root)
         val header = row()
-        if (session.history.canBack) header.addView(button("‹ Back") { goBack() })
-        header.addView(text("Palette", 30f).apply { typeface = Typeface.create("serif", Typeface.NORMAL) }, LinearLayout.LayoutParams(0, dp(52), 1f))
-        if (session.history.canForward) header.addView(button("Forward ›") { goForward() })
-        root.addView(header)
-        if (session.busy) root.addView(ProgressBar(this), LinearLayout.LayoutParams(dp(32), dp(32)))
-        session.notice?.let { root.addView(text(it, 14f).apply { setPadding(0, dp(8), 0, dp(8)); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }) }
+        if (session.history.canBack) header.addView(button("Back", icon = "back") { goBack() }, LinearLayout.LayoutParams(-2, dp(48)).apply { rightMargin = dp(12) })
+        header.addView(S.label(this, "palette", if (session.history.current.screen == "library") 34f else 25f, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+        if (session.history.canForward) header.addView(button("Forward", icon = "forward") { goForward() })
+        else header.addView(S.label(this, "✦", 26f, S.purple).apply { contentDescription = "Palette sticker studio" })
+        root.addView(header, full(60))
+        session.notice?.let {
+            val notice = row().apply { background = S.shape(this@MainActivity, S.lilac, 16); setPadding(dp(12), dp(8), dp(12), dp(8)) }
+            if (session.busy) notice.addView(ProgressBar(this).apply { indeterminateTintList = android.content.res.ColorStateList.valueOf(S.purple) }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { rightMargin = dp(10) })
+            notice.addView(S.label(this, it, 13f, S.ink).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }, LinearLayout.LayoutParams(0, -2, 1f))
+            root.addView(notice, full(-2))
+        }
         when (session.history.current.screen) {
             "library" -> library()
             "editor" -> session.drafts[session.history.current.id]?.let { editor(it) } ?: library()
             "detail" -> session.items.find { it.id == session.history.current.id }?.let { detail(it) } ?: library()
             "setup" -> setup()
         }
+        if (session.celebrateSave) { session.celebrateSave = false; S.celebrate(root) }
     }
 
     private fun library() {
-        root.addView(text("Your little collection.", 23f))
-        libraryCount = text("${session.items.size} stickers · On this device", 13f).also { root.addView(it) }
-        root.addView(button("+ Create a sticker", true) { choosePhoto() }, full(56))
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        content.addView(S.eyebrow(this, "YOUR PERSONAL STICKER CLUB"))
+        val hero = row()
+        hero.addView(S.label(this, "Little things.\nBig energy.", 30f, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+        val compact = resources.configuration.screenWidthDp < 360
+        hero.addView(StudioArtView(this), LinearLayout.LayoutParams(dp(if (compact) 96 else 120), dp(if (compact) 88 else 104)))
+        content.addView(hero)
+        libraryCount = S.label(this, collectionCount(), 13f, S.muted).also { content.addView(it) }
+        content.addView(button("Create a sticker", true, "add") { choosePhoto() }, full(56))
         session.drafts.values.forEach { draft ->
-            root.addView(button("Continue draft · ${draft.name.ifBlank { "Untitled" }}") { navigate(Destination("editor", draft.id)) }, full(44))
+            content.addView(button("Continue draft · ${draft.name.ifBlank { "Untitled" }}") { navigate(Destination("editor", draft.id)) }, full(44))
         }
         val filters = row()
         listOf("All" to LibraryFilter.ALL, "Favorites" to LibraryFilter.FAVORITES, "Recent" to LibraryFilter.RECENT).forEach { (title, value) ->
-            filters.addView(button(if (session.filter == value) "• $title" else title) { session.filter = value; session.page = 0; render() }, LinearLayout.LayoutParams(0, dp(48), 1f))
+            filters.addView(button(title) { session.filter = value; session.page = 0; render() }.apply { S.select(this, session.filter == value); textSize = 12f }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(2), dp(6), dp(2), dp(6)) })
         }
-        root.addView(filters)
+        content.addView(filters, full(60))
         val search = field("Search names, tags or collections", session.query) { session.query = it; session.page = 0; fillGrid() }
         search.contentDescription = "Search stickers"
-        root.addView(search, full(52))
+        content.addView(search, full(52))
         libraryGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(ScrollView(this).apply { addView(libraryGrid) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        content.addView(libraryGrid, LinearLayout.LayoutParams(-1, -2))
         fillGrid()
-        root.addView(button("Palette Keyboard · set up & try") { navigate(Destination("setup")) }, full(52))
+        root.addView(button("Take your stickers everywhere", icon = "keyboard") { navigate(Destination("setup")) }.apply { contentDescription = "Palette Keyboard · set up & try" }, full(52))
     }
+
+    private fun collectionCount() = "${session.items.size} ${if (session.items.size == 1) "sticker" else "stickers"} · made by you, kept here"
 
     private fun fillGrid() {
         val grid = libraryGrid ?: return
         grid.removeAllViews()
         val entries = session.items.search(PaletteFeatures.stickers.id, session.query, session.filter)
         if (entries.isEmpty()) {
-            grid.addView(text(if (session.items.isEmpty()) "Turn a photo into something worth sending.\n\nCreate a sticker, cut out the subject, then find it here and in your keyboard." else "No matching stickers.", 17f).apply { setPadding(0, dp(40), 0, dp(40)) })
+            val empty = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = S.shape(this@MainActivity, S.lilac, 26); setPadding(dp(24), dp(28), dp(24), dp(28)) }
+            empty.addView(S.label(this, if (session.items.isEmpty()) "A photo. A little magic.\nA very you sticker." else "Nothing here. Yet.", 23f, bold = true).apply { gravity = Gravity.CENTER })
+            empty.addView(S.label(this, if (session.items.isEmpty()) "Start with a photo above. Your creations will land here and in your keyboard." else "Try another search or filter.", 14f, S.muted).apply { gravity = Gravity.CENTER })
+            grid.addView(empty, full(-2))
             return
         }
         session.page = session.page.coerceIn(0, (entries.size - 1) / 90)
-        entries.drop(session.page * 90).take(90).chunked(3).forEach { items ->
+        entries.drop(session.page * 90).take(90).chunked(3).forEachIndexed { rowIndex, items ->
             val line = row()
-            items.forEach { item ->
+            items.forEachIndexed { column, item ->
                 val tile = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(4), dp(8), dp(4), dp(8))
-                    background = rounded(Color.rgb(235, 237, 225)); isFocusable = true
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(6), dp(8), dp(6), dp(8))
+                    background = S.ripple(this@MainActivity, S.tiles[(rowIndex * 3 + column) % S.tiles.size], 22); isFocusable = true; elevation = dp(1).toFloat()
                     contentDescription = "${item.name}, ${item.collection}${if (item.favorite) ", favorite" else ""}"
                     setOnClickListener { navigate(Destination("detail", item.id)) }
                 }
-                tile.addView(ImageView(this).apply { setImageBitmap(BitmapFactory.decodeFile(repository.file(item).path, BitmapFactory.Options().apply { inSampleSize = 4 })); scaleType = ImageView.ScaleType.FIT_CENTER; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, full(100))
-                tile.addView(text((if (item.favorite) "★ " else "") + item.name, 13f).apply { maxLines = 2; gravity = Gravity.CENTER })
-                line.addView(tile, LinearLayout.LayoutParams(0, dp(152), 1f).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) })
+                tile.addView(ImageView(this).apply { setImageBitmap(BitmapFactory.decodeFile(repository.file(item).path, BitmapFactory.Options().apply { inSampleSize = 4 })); scaleType = ImageView.ScaleType.FIT_CENTER; rotation = if (column % 2 == 0) -5f else 5f; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, full(102))
+                tile.addView(S.label(this, (if (item.favorite) "★ " else "") + item.name, 13f, bold = true).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; gravity = Gravity.CENTER })
+                line.addView(tile, LinearLayout.LayoutParams(0, dp(174), 1f).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
             }
             repeat(3 - items.size) { line.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)) }
             grid.addView(line)
         }
         if (entries.size > 90) {
             val pages = row()
-            pages.addView(button("Previous") { session.page--; fillGrid(); (grid.parent as? ScrollView)?.scrollTo(0, 0) }.apply { isEnabled = session.page > 0 }, LinearLayout.LayoutParams(0, dp(48), 1f))
+            pages.addView(button("Previous") { session.page--; fillGrid(); grid.post { (grid.parent?.parent as? ScrollView)?.scrollTo(0, grid.top) } }.apply { isEnabled = session.page > 0 }, LinearLayout.LayoutParams(0, dp(48), 1f))
             pages.addView(text("${session.page + 1} / ${(entries.size + 89) / 90}", 14f))
-            pages.addView(button("Next") { session.page++; fillGrid(); (grid.parent as? ScrollView)?.scrollTo(0, 0) }.apply { isEnabled = (session.page + 1) * 90 < entries.size }, LinearLayout.LayoutParams(0, dp(48), 1f))
+            pages.addView(button("Next") { session.page++; fillGrid(); grid.post { (grid.parent?.parent as? ScrollView)?.scrollTo(0, grid.top) } }.apply { isEnabled = (session.page + 1) * 90 < entries.size }, LinearLayout.LayoutParams(0, dp(48), 1f))
             grid.addView(pages)
         }
     }
@@ -259,7 +278,7 @@ class MainActivity : Activity() {
             },
             onPreview = { bitmap ->
                 hideKeyboard()
-                val image = ImageView(this).apply { setImageBitmap(bitmap); setBackgroundColor(Color.rgb(211, 216, 203)); adjustViewBounds = true }
+                val image = ImageView(this).apply { setImageBitmap(bitmap); background = S.shape(this@MainActivity, S.lilac, 26); adjustViewBounds = true; setPadding(dp(20), dp(20), dp(20), dp(20)) }
                 modal = AlertDialog.Builder(this).setTitle("Sticker preview").setView(image).setPositiveButton("Keep editing", null).show().also { ModalEdgeNavigation.install(it) }
             },
             onMessage = { message(it) },
@@ -268,19 +287,21 @@ class MainActivity : Activity() {
 
     private fun autoCutout(draft: StickerDraft) {
         if (session.busy) return
+        if (!draft.document.hasContent) { message("Nothing selected yet. Paint a mask or restore part of the photo."); return }
         session.busy = true; session.notice = "Finding the subject…"
         hideKeyboard(); render()
         try {
             val processor = StickerSegmentation.create()
-            processor.process(draft.document.source, { confidence ->
-                draft.document.applySegmentation(confidence)
-                processor.close(); session.busy = false; session.notice = null; session.changed?.invoke()
-            }, {
-                processor.close(); session.busy = false
-                session.notice = processor.unavailableMessage
-                session.changed?.invoke()
+            StickerSegmentation.run(draft.document, processor, {
+                main.post { session.busy = false; session.notice = "Cut out. Looking good."; session.changed?.invoke() }
+            }, { error ->
+                main.post {
+                    session.busy = false
+                    session.notice = if (error is IllegalArgumentException) error.message else processor.unavailableMessage
+                    session.changed?.invoke()
+                }
             })
-        } catch (_: Exception) { session.busy = false; session.notice = "Automatic cutout is unavailable. Use Erase and Restore to make your cutout."; render() }
+        } catch (_: Exception) { session.busy = false; session.notice = "Automatic cutout is unavailable. You can still make a sticker with Mask, Erase and Restore."; render() }
     }
 
     private fun save(draft: StickerDraft) {
@@ -292,7 +313,7 @@ class MainActivity : Activity() {
                 val item = repository.save(PaletteFeatures.stickers, "image/png", draft.document.png(), draft.name, draft.tags.split(','), draft.collection)
                 val items = repository.list()
                 main.post {
-                    session.busy = false; session.items = items; session.notice = null; session.drafts.remove(draft.id)
+                    session.busy = false; session.items = items; session.notice = null; session.drafts.remove(draft.id); session.celebrateSave = true
                     File(cacheDir, "draft-${draft.id}").deleteRecursively()
                     session.history.reset(Destination("library")); session.history.visit(Destination("detail", item.id)); session.changed?.invoke()
                 }
@@ -303,20 +324,21 @@ class MainActivity : Activity() {
     private fun detail(item: MediaItem) {
         val scroll = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(ScrollView(this).apply { addView(scroll) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        scroll.addView(text(item.name, 26f))
-        scroll.addView(text(item.collection + if (item.tags.isEmpty()) "" else " · " + item.tags.joinToString(", "), 14f))
+        scroll.addView(S.eyebrow(this, "FRESH FROM YOUR STUDIO"))
+        scroll.addView(S.label(this, item.name, 32f, bold = true))
+        scroll.addView(S.label(this, item.collection + if (item.tags.isEmpty()) "" else " · " + item.tags.joinToString(", "), 14f, S.muted))
         scroll.addView(ImageView(this).apply {
             setImageBitmap(BitmapFactory.decodeFile(repository.file(item).path)); scaleType = ImageView.ScaleType.FIT_CENTER
-            setBackgroundColor(Color.rgb(222, 228, 213)); contentDescription = item.name
-        }, full(300))
-        scroll.addView(button(if (item.favorite) "★ Remove favorite" else "☆ Add favorite") { mutate { repository.toggleFavorite(item.id) } }, full(52))
-        scroll.addView(button("Share sticker", true) { share(item) }, full(52))
-        scroll.addView(button("Export PNG") {
+            background = S.shape(this@MainActivity, S.lilac, 28); setPadding(dp(24), dp(24), dp(24), dp(24)); contentDescription = item.name
+        }, full(304))
+        scroll.addView(button(if (item.favorite) "Remove favorite" else "Add favorite", icon = "heart") { mutate { repository.toggleFavorite(item.id) } }, full(52))
+        scroll.addView(button("Share sticker", true, "share") { share(item) }, full(56))
+        scroll.addView(button("Export PNG", icon = "download") {
             exportId = item.id
             try { startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply { type = "image/png"; addCategory(Intent.CATEGORY_OPENABLE); putExtra(Intent.EXTRA_TITLE, "${item.name.replace(Regex("[^a-zA-Z0-9 _-]"), "_")}.png") }, EXPORT_PNG) }
             catch (_: Exception) { exportId = null; message("No file saver is available") }
         }, full(52))
-        scroll.addView(button("Delete sticker") {
+        scroll.addView(button("Delete sticker", icon = "trash") {
             confirm("Delete ${item.name}?", "This removes the sticker from Palette and its keyboard.", "Delete") {
                 mutate { repository.delete(item.id) }
                 session.history.reset(Destination("library")); render()
@@ -346,7 +368,8 @@ class MainActivity : Activity() {
     private fun setup() {
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        content.addView(text("Your collection, wherever you type.", 24f))
+        content.addView(S.eyebrow(this, "GOOD STUFF. WITH YOU EVERYWHERE."))
+        content.addView(S.label(this, "Your keyboard,\nwith personality.", 32f, bold = true))
         content.addView(text("Palette Keyboard is an independent copy of Glyph Keyboard, with your sticker selector above the keys. Enable it below, then choose it as your input method.", 16f))
         content.addView(button("1 · Enable Palette Keyboard", true) { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }, full(56))
         content.addView(button("2 · Choose keyboard") { getSystemService(InputMethodManager::class.java).showInputMethodPicker() }, full(56))
@@ -354,6 +377,7 @@ class MainActivity : Activity() {
         val received = ImageView(this).apply { contentDescription = "Received test sticker"; scaleType = ImageView.ScaleType.FIT_CENTER }
         content.addView(StickerTestField(this) { received.setImageBitmap(it); message("Sticker received · nothing was sent") }.apply {
             hint = "Try typing or inserting a sticker here"; contentDescription = "Try Palette Keyboard"; textSize = 15f; setSingleLine()
+            setTextColor(S.ink); setHintTextColor(S.muted); background = S.shape(this@MainActivity, Color.WHITE, 18, S.line); setPadding(dp(16), dp(12), dp(16), dp(12))
         }, full(64))
         content.addView(received, full(120))
         content.addView(text("Tap Stickers above the keys. While the selector is open, typing searches your library. Close it with ABC to type in the app again.\n\nThis test field accepts PNG stickers and never sends anything. Other apps decide whether their own fields accept images.\n\nPhoto editing stays in Palette. Saved PNGs are local. Automatic cutout uses Google Play services; manual cutout and the saved library work offline.", 14f))
@@ -383,15 +407,13 @@ class MainActivity : Activity() {
         modal = AlertDialog.Builder(this).setTitle(title).setMessage(body).setNegativeButton("Cancel", null).setPositiveButton(positive) { _, _ -> action() }.show().also { ModalEdgeNavigation.install(it) }
     }
     private fun row() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-    private fun text(value: String, size: Float) = TextView(this).apply { text = value; textSize = size; setTextColor(ink); setPadding(0, dp(6), 0, dp(6)) }
-    private fun button(title: String, primary: Boolean = false, action: () -> Unit) = Button(this).apply {
-        text = title; textSize = 13f; isAllCaps = false; setTextColor(if (primary) Color.WHITE else green)
-        if (primary) background = rounded(green)
+    private fun text(value: String, size: Float) = S.label(this, value, size, if (size >= 20) S.ink else S.muted, size >= 20)
+    private fun button(title: String, primary: Boolean = false, icon: String? = null, action: () -> Unit) = S.button(this, title, primary, icon) {
+        if (!session.busy) { session.notice = null; action() }
+    }.apply {
         isEnabled = !session.busy
-        setOnClickListener { if (!session.busy) { session.notice = null; action() } }
     }
-    private fun field(hintText: String, value: String, change: (String) -> Unit) = EditText(this).apply {
-        hint = hintText; contentDescription = hintText; textSize = 15f; setTextColor(ink); setSingleLine(); setText(value)
+    private fun field(hintText: String, value: String, change: (String) -> Unit) = S.field(this, hintText, value).apply {
         isEnabled = !session.busy
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -399,8 +421,7 @@ class MainActivity : Activity() {
             override fun afterTextChanged(s: Editable?) {}
         })
     }
-    private fun rounded(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(14).toFloat() }
-    private fun full(height: Int) = LinearLayout.LayoutParams(-1, dp(height)).apply { setMargins(0, dp(4), 0, dp(4)) }
+    private fun full(height: Int) = LinearLayout.LayoutParams(-1, if (height < 0) height else dp(height)).apply { setMargins(0, dp(4), 0, dp(4)) }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun message(value: String) { Toast.makeText(this, value, Toast.LENGTH_LONG).show() }
     companion object {
