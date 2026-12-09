@@ -1,0 +1,19 @@
+{
+  "name": "Palette",
+  "kind": "gradle",
+  "project_dir": ".",
+  "version_file": "app/build.gradle.kts",
+  "package": "cool.gravitas.palette",
+  "min_sdk": 26,
+  "key_alias": "palette-release",
+  "certificate_sha256": "20136a159e10ae5ae5e89aa55c889692595f36ef9038680ba55d7bbd161373d3",
+  "apk": "app/build/outputs/apk/release/app-release.apk",
+  "asset": "palette-android.apk",
+  "build": [
+    "./gradlew",
+    "--no-daemon",
+    "--max-workers=4",
+    "assembleRelease",
+    "lintRelease"
+  ]
+}

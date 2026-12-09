@@ -50,9 +50,10 @@ On an Android 14+ emulator/device:
 ./gradlew :feature-stickers:connectedDebugAndroidTest :media-core:connectedDebugAndroidTest
 ```
 
-This initial project builds a debug APK. A permanent signing identity and Private
-Store publishing must be configured for Palette before a stable public release;
-Glyph's signing identity must never be reused accidentally.
+Install the signed release from [Bazaar](https://apps.gravitas.cool/apps/palette)
+or [GitHub Releases](https://github.com/jeethsuresh/palette/releases). Palette has
+its own permanent signing identity and automatic main-branch release workflow;
+see [signed Android publishing](ANDROID_RELEASES.md).
 
 See [architecture and extension points](docs/ARCHITECTURE.md),
 [validation](docs/VALIDATION.md), [navigation](ANDROID_NAVIGATION.md), and
