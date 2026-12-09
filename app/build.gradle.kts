@@ -1,4 +1,11 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+val releaseStore = System.getenv("RELEASE_KEYSTORE")
+if (gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }) {
+    require(listOf(releaseStore, System.getenv("RELEASE_STORE_PASSWORD"), System.getenv("RELEASE_KEY_ALIAS"), System.getenv("RELEASE_KEY_PASSWORD")).all { !it.isNullOrBlank() }) {
+        "Release builds require Palette's permanent signing identity. See ANDROID_RELEASES.md."
+    }
+    require(System.getenv("RELEASE_KEY_ALIAS") == "palette-release") { "Preserve Palette's permanent signing alias." }
+}
 android {
     namespace = "cool.gravitas.palette"
     compileSdk = 35
@@ -12,6 +19,15 @@ android {
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17; isCoreLibraryDesugaringEnabled = true }
     kotlinOptions { jvmTarget = "17" }
+    signingConfigs {
+        create("permanentRelease") {
+            storeFile = releaseStore?.let { file(it) }
+            storePassword = System.getenv("RELEASE_STORE_PASSWORD")
+            keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+            keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+        }
+    }
+    buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("permanentRelease") } }
     lint { abortOnError = true; disable += "MissingTranslation" }
 }
 dependencies {
