@@ -1,0 +1,115 @@
+[
+  [
+    {
+      "type": "placeholder"
+    },
+    {
+      "$": "keyboard_state_selector",
+      "symbols": {
+        "label": ","
+      }
+    },
+    {
+      "label": "delete",
+      "width": 0.1
+    }
+  ],
+  [
+    {
+      "type": "placeholder"
+    }
+  ],
+  [
+    {
+      "type": "placeholder"
+    },
+    {
+      "label": "action",
+      "width": 0.1
+    }
+  ],
+  [
+    {
+      "label": "shift",
+      "width": 0.1
+    },
+    {
+      "type": "placeholder"
+    },
+    {
+      "label": "shift"
+    }
+  ],
+  [
+    {
+      "label": "symbol_alpha"
+    },
+    {
+      "$": "variation_selector",
+      "default": {
+        "$": "keyboard_state_selector",
+        "alphabet": {
+          "label": "'",
+          "code": 39,
+          "groupId": 1
+        }
+      },
+      "email": {
+        "label": "@",
+        "groupId": 1,
+        "type": "function"
+      },
+      "uri": {
+        "label": "/",
+        "groupId": 1,
+        "type": "function"
+      }
+    },
+    {
+      "$": "keyboard_state_selector",
+      "languageKeyEnabled": {
+        "$": "keyboard_state_selector",
+        "alphabet": {
+          "label": "language_switch"
+        }
+      }
+    },
+    {
+      "$": "keyboard_state_selector",
+      "symbols": {
+        "label": "numpad"
+      }
+    },
+    {
+      "$": "keyboard_state_selector",
+      "symbols": {
+        "label": "'",
+        "code": 39,
+        "groupId": 1
+      },
+      "moreSymbols": {
+        "label": "'",
+        "code": 39,
+        "groupId": 1
+      }
+    },
+    {
+      "label": "space"
+    },
+    {
+      "label": "period"
+    },
+    {
+      "$": "variation_selector",
+      "default": {
+        "label": "emoji"
+      },
+      "email": {
+        "label": "com"
+      },
+      "uri": {
+        "label": "com"
+      }
+    }
+  ]
+]

@@ -1,0 +1,26 @@
+plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+android {
+    namespace = "cool.gravitas.palette"
+    compileSdk = 35
+    defaultConfig {
+        applicationId = "cool.gravitas.palette"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17; isCoreLibraryDesugaringEnabled = true }
+    kotlinOptions { jvmTarget = "17" }
+    lint { abortOnError = true; disable += "MissingTranslation" }
+}
+dependencies {
+    implementation(project(":keyboard"))
+    implementation(project(":media-core"))
+    implementation(project(":feature-stickers"))
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    implementation("androidx.core:core-ktx:1.16.0")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    testImplementation("junit:junit:4.13.2")
+}
