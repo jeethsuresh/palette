@@ -8,6 +8,7 @@ android {
     lint { abortOnError = true }
 }
 dependencies {
+    implementation(project(":studio-ui"))
     implementation(project(":media-core"))
     implementation("androidx.exifinterface:exifinterface:1.4.1")
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")

@@ -1,66 +1,70 @@
-# Validation record — Palette 0.1.0
+# Validation record — Palette 0.2.0
 
-Validated on December 8, 2026 with JDK 17.0.21, Gradle 8.12, Android SDK 35,
+Validated December 9, 2026 with JDK 17.0.21, Gradle 8.12, Android SDK 35,
 NDK 27.0.12077973, and an Android 15/API 35 x86_64 emulator.
 
 ## Automated checks
 
-`./gradlew --no-daemon --max-workers=4 testDebugUnitTest lintDebug assembleDebug`
-passes. Android lint has no errors; existing upstream/dependency and English-copy
-warnings remain. The universal debug APK contains arm64-v8a, armeabi-v7a, x86 and
-x86_64 native keyboard libraries. APK signature verification passes.
+The pinned `testDebugUnitTest lintDebug assembleDebug` build passes, as does
+compilation of the app, sticker and media instrumentation APKs. All **19 JVM
+tests** pass, covering the preserved keyboard, media queries/MIME compatibility
+and bounded navigation history. All **11 release-helper tests** pass, and source
+version/changelog validation reports **0.2.0 (2)**.
 
-All **19 JVM tests** pass: keyboard swipe decoder (4), emoji search (2), one-time
-codes (6), dictionary loading (1), media queries/MIME compatibility (3), and
-bounded destination history/branching/reset (3).
+All **20 Android device tests** pass:
 
-All **8 Android instrumentation tests** pass:
-
-- Sticker rendering: transparent 512-pixel PNG, white border, erase/restore,
-  undo/redo, empty-mask rejection, mask-size validation, and cancelled brush
-  strokes restoring pixels without creating history (4 tests).
-- Repository: durable reload, favorites/recents/deletion, malformed-index
-  preservation, path validation, and shared change observers/removal (4 tests).
-
-Run the device suites using:
+- **15 sticker tests:** transparent 512-pixel PNG/outline rendering; erase,
+  restore, undo/redo and branching; positive/subtractive inclusion masks;
+  excluded RGB removed from cropped model input; confidence mapped back to photo
+  coordinates; model output unable to restore erased or unselected pixels;
+  repeated cutout preserving soft alpha; malformed/stale results rejected;
+  empty masks rejected; model/input resources closed on success and failure;
+  failed models preserving edits/history; cancelled strokes restoring both masks
+  without history; draft-file reload retaining masks and removing cleared guides.
+- **4 repository tests:** durable reload, favorites/recents/deletion,
+  malformed-index preservation, path validation and shared observers.
+- **1 main-app flow:** a real touch paints an inclusion mask; rotation retains the
+  draft; actual OS left-edge Back opens the keep-draft dialog; Cancel preserves
+  the editor; committed Back followed by right-edge Forward restores both masks
+  without saving another sticker.
 
 ```sh
-./gradlew :feature-stickers:connectedDebugAndroidTest :media-core:connectedDebugAndroidTest
+./gradlew --no-daemon --max-workers=4 testDebugUnitTest lintDebug assembleDebug
+./gradlew :app:connectedDebugAndroidTest :feature-stickers:connectedDebugAndroidTest :media-core:connectedDebugAndroidTest
 ```
 
-The device tests were also run directly through their generated AndroidJUnitRunner
-instrumentation APKs. The separate-UID `ExternalEditorActivity` is an integration
-fixture in `media-core/src/androidTest`; it is absent from the app APK.
+The device suites also ran directly through their built AndroidJUnitRunner APKs.
+The test receiver is a separate-UID activity in the media instrumentation APK,
+absent from the shipping app.
 
-## Exercised flows on Android
+## Hands-on flows and visual review
 
-- Real document-picker photo import, manual brush strokes, undo/redo, naming,
-  rotation, draft retention and Back/Forward restoration, and saving one item.
-- Actual OS left-edge Back and right-edge Forward; cancelled gestures do not
-  restore a destination. Dialogs block Forward and consume Back. Navigation does
-  not repeat a save or deletion. Hardware Back retains keyboard dismissal.
-- Keyboard activation, saved thumbnail display, local search with no search text
-  sent into the client, and 512 × 512 PNG insertion into a separate app that
-  requests temporary URI permission.
-- Receiver-declined insertion leaves Recents unchanged; accepted insertion updates
-  it. Text-only fields show explicit unsupported-insertion feedback. Password
-  fields hide the saved library. Switching editors clears local selector state.
-- Keyboard favorites refresh the still-open main app without recreating its input
-  field or dismissing the keyboard. The main Favorites filter reflects the change.
-- Android share chooser opens without sending; PNG export through the document
-  picker produces a 512 × 512 image with transparent margins.
-- New navigation branches clear Forward; deleting the disposable sticker removes
-  it from the shared library and invalidates its destination history.
+- Reviewed the library and mask editor at compact 320 × 640 and phone-sized
+  411 × 891 display configurations. The library scrolls on compact screens;
+  primary editor tools and Save remain accessible.
+- Imported a synthetic cat photo through the real Android document picker,
+  painted an inclusion mask, erased part of it, exercised actual model-unavailable
+  feedback without losing the draft, named/saved the sticker and favorited it.
+- Opened the refreshed selector above the copied keyboard. Actual soft-key
+  typing searched locally for `cat` without entering text in the receiving app.
+  Tapping the result delivered a **512 × 512 PNG with temporary URI permission**
+  to the separate-UID receiver.
+- Changing to a text-only receiver resets the selector and shows the explicit
+  unsupported-insertion message. A password receiver hides the sticker library.
+- The shared style provides code-native icons/artwork, ripple/press feedback,
+  haptics and a one-shot save celebration. Animations honor Android's animator
+  setting; destination restoration does not replay the save or celebration.
 
-## Limits of this validation
+## Limits
 
-The emulator has no Google Play services. Automatic subject segmentation's
-unavailable-model path was exercised and preserves the draft. Its actual cutout
-quality and initial model download still require a Play-services device. Manual
-editing, mask application/rendering, storage and insertion were exercised.
+The emulator has no Google Play services. Model input/output constraints were
+exercised through the same production pipeline with deterministic engines,
+including one that attempts to keep every pixel. Actual ML Kit segmentation
+quality and initial model download still require a Play-services device. The
+real unavailable-model path was exercised and retains manual masks/edits.
 
-Physical-device compatibility with individual messaging apps, the Razr cover
-screen, Android 8–14 devices, native WhatsApp/Signal/Telegram sticker-pack import,
-sounds and GIF discovery are outside this first build. The APK is a debug preview;
-no production signing identity, public release or Private Store publication has
-been configured for Palette. Glyph's repository was left unchanged.
+Individual messaging apps, physical devices, the Razr cover screen and Android
+8–14 devices were not retested for this update. The original keyboard engine,
+rich-content delivery policy, package identity and permanent signing certificate
+are preserved. Glyph's repository remains unchanged. Sounds and GIF discovery
+remain future feature modules.

@@ -2,17 +2,24 @@
 
 | Module | Owns | Depends on |
 | --- | --- | --- |
-| `app` | Main app shell, safe destination navigation, setup, library/detail screens and Android import/share/export flows | Core, stickers, keyboard |
+| `app` | Main app shell, safe destination navigation, setup, library/detail screens and Android import/share/export flows | Core, stickers, keyboard, Studio UI |
 | `media-core` | Feature descriptors, opaque assets, metadata, local atomic repository, search/favorites/recents, MIME policy and scoped URI provider | AndroidX Core |
-| `feature-stickers` | Bounded photo import, draft/mask model, manual cutout canvas, editor controls, optional subject segmentation, PNG rendering | Core, ExifInterface, ML Kit |
-| `keyboard-media` | Saved-media selector, asynchronous thumbnails, local search, image insertion and failure feedback | Core, AndroidX Core |
+| `feature-stickers` | Bounded photo import, inclusion/erase masks, draft files, cutout canvas, editor controls, optional subject segmentation, PNG rendering | Core, Studio UI, ExifInterface, ML Kit |
+| `keyboard-media` | Saved-media selector, asynchronous thumbnails, local search, image insertion and failure feedback | Core, Studio UI, AndroidX Core |
 | `keyboard` | Vendored Glyph/HeliBoard typing engine and a small selector host/lifecycle adapter | Keyboard media |
+| `studio-ui` | Shared colors, typography, vector icons, button feedback and decorative artwork | Android platform only |
 
 Neither the keyboard engine nor the selector depends on the sticker editor or
 ML Kit. ML work is confined to the main app. The sticker module exposes a
-`SegmentationEngine` interface returning a source-sized alpha mask;
+`SegmentationEngine` interface returning an input-sized confidence mask;
 `StickerSegmentation.create()` selects the current ML Kit adapter. A bundled
-ONNX/TFLite engine can replace it without changing the editor or IME. The selector only reads finished
+ONNX/TFLite engine can replace it without changing the editor or IME. `StickerSegmentation.run`
+prepares a cropped, neutral-matted image from the current remaining pixels and maps
+the confidence result back to the original photo coordinates. Its result is bounded
+by the prior edits and inclusion mask, so neither erased nor unselected pixels can
+be resurrected by a model. Soft edge alpha is capped rather than repeatedly multiplied.
+Empty input, malformed confidence and stale results leave the draft intact; model
+and temporary bitmap resources close on success and failure. The selector only reads finished
 assets from the local repository and commits a URI to an explicitly compatible
 editor. Each new editor belongs in a separate feature module.
 
@@ -54,7 +61,13 @@ editor changes clear selector query/results. Recents update only after accepted
 insertion. All current data is local and account-free; future account features
 must clear navigation on account/server changes as specified in the shared contract.
 
-Draft masks have at most twelve undo snapshots, at most 1024 × 1024 bytes each.
+Drafts have at most twelve undo snapshots, each containing an edit mask and an
+optional inclusion mask (at most two 1024 × 1024 byte arrays). Strokes are one undo
+operation; cancelled strokes restore both masks without adding history. App-private
+draft files retain the source and both masks across recreation. Clear mask removes
+the inclusion guide; Reset restores the entire photo. Restore explicitly restores
+photo pixels inside the current guide. A save celebration is consumed once after
+the actual save; browsing Back/Forward never repeats it or any save.
 Navigation contains only screen/item identifiers, never save/send/play operations.
 A saved or discarded editor is invalidated, so Forward cannot recreate or resave it.
 
