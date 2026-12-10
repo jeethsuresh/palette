@@ -36,6 +36,16 @@ and input on success or failure. The selector only reads finished assets from th
 local repository and commits a URI to an explicitly compatible editor. Each new
 editor belongs in a separate feature module.
 
+The keyboard's left toolbar button opens the saved-media panel in place of the
+key area, using the measured keyboard height. The panel and Manage action are
+hidden during normal typing. The host restores the wrapper's visibility when the
+panel closes and computes IME insets from the visible panel rather than adding
+its height to the keys. Search temporarily displays a compact local query row
+with the keys; Done/Enter returns to results. All input remains captured locally
+while the panel is open. New editors, IME dismissal and view recreation close it
+and clear the query; password/null-input/locked fields cannot open it. These are
+IME view modes, not main-app destinations or actions replayed by Forward.
+
 ## Adding sounds next
 
 Create `feature-sounds` for import/trim/name/collection management in the main app.
