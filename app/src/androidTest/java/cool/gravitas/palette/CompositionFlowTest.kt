@@ -53,7 +53,7 @@ class CompositionFlowTest {
                 val search = await(UiSelector().description("Search stickers"))
                 click(search)
                 awaitIme(visible = true)
-                assertTrue(search.setText(blue.name))
+                assertTrue(search.setText("Blue"))
                 edge(right = false)
                 awaitIme(visible = false)
                 awaitText("Add a sticker")
