@@ -357,7 +357,7 @@ class MainActivity : Activity() {
     private fun editor(draft: StickerDraft) {
         root.addView(StickerEditorView(this, draft, session.busy,
             onSave = {
-                saveSticker(draft.name, draft.tags, draft.collection, draft.document::png) {
+                saveSticker(draft.name, draft.tags, draft.collection, draft.document::png, draft.document::outlineFreePng) {
                     session.drafts.remove(draft.id)
                     File(cacheDir, "draft-${draft.id}").deleteRecursively()
                 }
@@ -400,13 +400,19 @@ class MainActivity : Activity() {
         } catch (_: Exception) { session.busy = false; session.notice = "Automatic cutout is unavailable. You can still make a sticker with Mask, Erase and Unmark."; render() }
     }
 
-    private fun saveSticker(name: String, tags: String, collection: String, png: () -> ByteArray, finishDraft: () -> Unit) {
+    private fun saveSticker(
+        name: String, tags: String, collection: String, png: () -> ByteArray, outlineFreePng: () -> ByteArray,
+        finishDraft: () -> Unit,
+    ) {
         if (session.busy) return
         if (name.isBlank()) { message("Give your sticker a name first"); return }
         hideKeyboard(); session.busy = true; session.notice = "Saving sticker…"; render()
         worker.execute {
             try {
-                val item = repository.save(PaletteFeatures.stickers, "image/png", png(), name, tags.split(','), collection)
+                val item = repository.save(
+                    PaletteFeatures.stickers, "image/png", png(), name, tags.split(','), collection,
+                    stickerBase = outlineFreePng(),
+                )
                 main.post {
                     session.busy = false; session.items = session.items + item; session.notice = null; session.celebrateSave = true
                     finishDraft()
@@ -428,7 +434,7 @@ class MainActivity : Activity() {
     }
 
     private fun addLayer(draft: CompositionDraft, item: MediaItem): Boolean = try {
-        draft.document.add(item.id, item.name, repository.file(item))
+        draft.document.add(item.id, item.name, repository.file(item), outlineBase = repository.stickerBaseFile(item))
         true
     } catch (error: IllegalArgumentException) {
         message(error.message ?: "Could not open this sticker")
@@ -439,6 +445,11 @@ class MainActivity : Activity() {
         root.addView(StickerCompositionView(
             this, draft.document, session.busy,
             onAdd = { pickLayer(draft) },
+            onAdjust = { index, refresh ->
+                val controls = StickerLayerAdjustments(this, draft.document, index, refresh)
+                showEditorDialog(AlertDialog.Builder(this).setTitle("Adjust layer")
+                    .setView(ScrollView(this).apply { addView(controls) }).setPositiveButton("Done", null))
+            },
             onSave = { nameComposition(draft) },
             onDiscard = {
                 confirm("Discard this draft?", "Your saved stickers are kept.", "Discard") {
@@ -517,7 +528,7 @@ class MainActivity : Activity() {
                 name.requestFocus()
             } else {
                 dialog.dismiss()
-                saveSticker(draft.name, draft.tags, draft.collection, draft.document::png) {
+                saveSticker(draft.name, draft.tags, draft.collection, draft.document::png, draft.document::outlineFreePng) {
                     session.compositions.remove(draft.id)
                 }
             }

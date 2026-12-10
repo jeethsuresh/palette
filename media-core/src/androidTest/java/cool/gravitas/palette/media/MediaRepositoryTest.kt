@@ -12,6 +12,22 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class MediaRepositoryTest {
+    @Test fun outlineFreePayloadStaysPrivateAndIsDeletedWithTheSticker() = isolated { context, _ ->
+        val repo = MediaRepository(context)
+        val sticker = repo.save(PaletteFeatures.stickers, "image/png", byteArrayOf(1), "Outline", emptyList(),
+            "Stickers", stickerBase = byteArrayOf(2))
+        val base = requireNotNull(MediaRepository(context).stickerBaseFile(sticker))
+        assertArrayEquals(byteArrayOf(1), repo.file(sticker).readBytes())
+        assertArrayEquals(byteArrayOf(2), base.readBytes())
+        assertNotEquals(repo.file(sticker).parentFile, base.parentFile)
+        val clean = repo.save(PaletteFeatures.stickers, "image/png", byteArrayOf(3), "Clean", emptyList(),
+            "Stickers", stickerBase = ByteArray(0))
+        assertEquals(repo.file(clean), repo.stickerBaseFile(clean))
+        repo.delete(sticker.id)
+        assertFalse(base.exists())
+        assertNull(repo.stickerBaseFile(sticker))
+    }
+
     private fun isolated(run: (Context, File) -> Unit) {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val folder = File(base.cacheDir, "test-${UUID.randomUUID()}").apply { mkdirs() }

@@ -8,7 +8,6 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
-import java.io.ByteArrayOutputStream
 import kotlin.math.*
 
 /** Original pixels, explicit user labels and replaceable automatic results are independent. */
@@ -116,7 +115,7 @@ class StickerDocument(val source: Bitmap) {
         when { eraseMask[i].toInt() != 0 -> 0x77EC5869; keepMask[i].toInt() != 0 -> 0x88FF77A8.toInt(); else -> 0 }
     }, width, height, Bitmap.Config.ARGB_8888)
 
-    fun render(): Bitmap {
+    fun render(includeOutline: Boolean = true): Bitmap {
         var left = width; var top = height; var right = -1; var bottom = -1
         val remaining = effectiveMask()
         for (i in pixels.indices) if (Color.alpha(pixels[i]) * (remaining[i].toInt() and 255) / 255 > 8) {
@@ -133,7 +132,7 @@ class StickerDocument(val source: Bitmap) {
         val w = crop.width() * scale; val h = crop.height() * scale
         val destination = RectF((512 - w) / 2, (512 - h) / 2, (512 + w) / 2, (512 + h) / 2)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        if (border > 0) {
+        if (includeOutline && border > 0) {
             paint.colorFilter = PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN)
             // Fill the outline's disk, including thin isolated details and enclosed holes.
             for (radius in 1..border) for (step in 0 until 40) {
@@ -149,9 +148,12 @@ class StickerDocument(val source: Bitmap) {
         return output
     }
 
-    fun png(): ByteArray {
-        val bitmap = render()
-        return try { ByteArrayOutputStream().use { output -> check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)); output.toByteArray() } }
+    fun png(): ByteArray = encode(render())
+
+    fun outlineFreePng(): ByteArray = if (outline > 0) encode(render(includeOutline = false)) else ByteArray(0)
+
+    private fun encode(bitmap: Bitmap): ByteArray {
+        return try { bitmap.encodePng() }
         finally { bitmap.recycle() }
     }
 }
