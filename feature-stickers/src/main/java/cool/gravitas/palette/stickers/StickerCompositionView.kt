@@ -21,8 +21,8 @@ class StickerCompositionView(
     private val workspace = CompositionCanvas(context, composition, ::refreshLayers).apply { isEnabled = !busy }
     private val layers = LinearLayout(context)
     private val layerScroll = HorizontalScrollView(context).apply { addView(layers) }
-    private val backward = S.button(context, "Backward") { composition.moveLayer(-1); refreshLayers() }
-    private val forward = S.button(context, "Forward") { composition.moveLayer(1); refreshLayers() }
+    private val backward = S.button(context, "Lower") { composition.moveLayer(-1); refreshLayers() }
+    private val forward = S.button(context, "Raise") { composition.moveLayer(1); refreshLayers() }
     private val remove = S.button(context, "Remove") { composition.removeSelected(); refreshLayers() }
     private val save = S.button(context, "Save as new", true, "check", onSave)
     private val add = S.button(context, "Add sticker", icon = "add", action = onAdd)

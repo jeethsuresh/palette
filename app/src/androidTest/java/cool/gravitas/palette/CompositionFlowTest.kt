@@ -79,8 +79,9 @@ class CompositionFlowTest {
                 scenario.recreate()
                 assertFalse(await(forward).isEnabled)
                 edge(right = false)
-                awaitText("Keep draft & go back")
+                val confirmation = awaitText("Keep draft & go back")
                 click(awaitText("Cancel"))
+                assertTrue(confirmation.waitUntilGone(5000))
                 awaitText("Sticker studio")
                 edge(right = false)
                 click(awaitText("Keep draft & go back"))
@@ -163,7 +164,9 @@ class CompositionFlowTest {
     }
 
     private fun click(view: UiObject) {
-        assertTrue(view.click())
+        val bounds = view.visibleBounds
+        assertFalse("Tap target has no visible bounds", bounds.isEmpty)
+        device.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}")
         device.waitForIdle()
     }
 }
