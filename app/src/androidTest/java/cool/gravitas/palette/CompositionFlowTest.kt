@@ -93,6 +93,7 @@ class CompositionFlowTest {
 
                 click(awaitText("Save as new"))
                 click(awaitText("Save sticker"))
+                await(UiSelector().className("android.widget.TextView").text(savedName))
                 click(awaitText("Open in Studio"))
                 // The resulting sticker can itself be used as a layer in a new workspace.
                 awaitText("Sticker studio")

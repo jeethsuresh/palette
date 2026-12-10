@@ -477,11 +477,11 @@ class MainActivity : Activity() {
         scroll.addView(S.eyebrow(this, "FRESH FROM YOUR STUDIO"))
         scroll.addView(S.label(this, item.name, 32f, bold = true))
         scroll.addView(S.label(this, item.collection + if (item.tags.isEmpty()) "" else " · " + item.tags.joinToString(", "), 14f, S.muted))
+        scroll.addView(button("Open in Studio", true, "add") { openComposition(item) }, full(56))
         scroll.addView(ImageView(this).apply {
             setImageBitmap(BitmapFactory.decodeFile(repository.file(item).path)); scaleType = ImageView.ScaleType.FIT_CENTER
             background = S.shape(this@MainActivity, S.lilac, 28); setPadding(dp(24), dp(24), dp(24), dp(24)); contentDescription = item.name
         }, full(304))
-        scroll.addView(button("Open in Studio", true, "add") { openComposition(item) }, full(56))
         scroll.addView(button(if (item.favorite) "Remove favorite" else "Add favorite", icon = "heart") { mutate { repository.toggleFavorite(item.id) } }, full(52))
         scroll.addView(button("Share sticker", true, "share") { share(item) }, full(56))
         scroll.addView(button("Export PNG", icon = "download") {
