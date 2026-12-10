@@ -74,6 +74,16 @@ class CompositionFlowTest {
                 assertFalse(await(back).isEnabled)
                 click(await(forward))
                 assertFalse(await(forward).isEnabled)
+                val adjust = UiSelector().description("Rotate or outline selected layer")
+                click(await(adjust))
+                click(await(UiSelector().description("Rotate right 90 degrees")))
+                awaitText("Rotation · 90°")
+                click(await(UiSelector().description("Remove the layer outline")))
+                awaitText("Outline · None")
+                val slider = await(UiSelector().description("Outline width")).visibleBounds
+                device.executeShellCommand("input tap ${slider.right - 15} ${slider.centerY()}")
+                val adjustedOutline = await(UiSelector().textMatches("Outline · (1[5-9]|20)")).text
+                click(awaitText("Done"))
                 device.takeScreenshot(File(context.getExternalFilesDir(null), "composition-workspace.png"))
 
                 scenario.recreate()
@@ -89,6 +99,10 @@ class CompositionFlowTest {
                 edge(right = true)
                 awaitText("Sticker studio")
                 assertFalse(await(forward).isEnabled)
+                click(await(adjust))
+                awaitText("Rotation · 90°")
+                awaitText(adjustedOutline)
+                click(awaitText("Done"))
                 assertNull(repository.list().find { it.name == savedName })
 
                 click(awaitText("Save as new"))
@@ -110,11 +124,14 @@ class CompositionFlowTest {
                     assertEquals(0, Color.alpha(output.getPixel(35, 35)))
                     assertEquals(Color.RED, output.getPixel(150, 200))
                     assertEquals(Color.BLUE, output.getPixel(395, 200))
+                    assertEquals(Color.WHITE, output.getPixel(430, 200))
                     assertEquals(Color.RED, output.getPixel(442, 200))
                     assertEquals(Color.RED, output.getPixel(395, 315))
                 } finally {
                     output.recycle()
                 }
+                val clean = requireNotNull(BitmapFactory.decodeFile(requireNotNull(repository.stickerBaseFile(saved)).path))
+                try { assertEquals(Color.RED, clean.getPixel(430, 200)) } finally { clean.recycle() }
             }
         } finally {
             repository.list().filter { it.id in setOf(red.id, blue.id) || it.name == savedName }.forEach { repository.delete(it.id) }

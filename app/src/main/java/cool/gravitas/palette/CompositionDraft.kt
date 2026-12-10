@@ -24,6 +24,8 @@ internal class CompositionDraft(
         val placements = document.placements
         putStringArrayList("stickers", ArrayList(placements.map { it.stickerId }))
         putFloatArray("transforms", placements.flatMap { listOf(it.left, it.top, it.size) }.toFloatArray())
+        putIntArray("rotations", placements.map { it.rotation }.toIntArray())
+        putIntArray("outlines", placements.map { it.outline }.toIntArray())
     }
 
     companion object {
@@ -35,15 +37,20 @@ internal class CompositionDraft(
             val ids = requireNotNull(state.getStringArrayList("stickers"))
             val transforms = requireNotNull(state.getFloatArray("transforms"))
             require(transforms.size == ids.size * 3)
+            val rotations = state.getIntArray("rotations")
+            val outlines = state.getIntArray("outlines")
             val savedSelection = state.getInt("selected", -1)
             val items = repository.list().associateBy { it.id }
             var selection = -1
             ids.forEachIndexed { index, stickerId ->
                 val item = items[stickerId]?.takeIf { it.featureId == PaletteFeatures.stickers.id } ?: return@forEachIndexed
                 val (left, top, size) = transforms.sliceArray(index * 3..index * 3 + 2)
-                val placement = StickerComposition.Placement(stickerId, left, top, size)
+                val placement = StickerComposition.Placement(
+                    stickerId, left, top, size, rotations?.getOrNull(index) ?: 0,
+                    outlines?.getOrNull(index) ?: StickerComposition.ORIGINAL_OUTLINE,
+                )
                 try {
-                    draft.document.add(stickerId, item.name, repository.file(item), placement)
+                    draft.document.add(stickerId, item.name, repository.file(item), placement, repository.stickerBaseFile(item))
                     if (index == savedSelection) selection = draft.document.selectedIndex
                 } catch (_: IllegalArgumentException) {
                     // A missing or invalid sticker does not prevent restoring the other layers.

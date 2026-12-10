@@ -26,8 +26,9 @@ both apps can be installed and their keyboards selected independently.
 - Browse, search, favorite, share, export or delete saved stickers in the app.
 - Use **Open in Studio** on a saved sticker to start a composition. **Add sticker**
   opens your library. Drag a sticker to move it and drag its corner to resize.
-  Select a layer to move it forward or backward, then **Save as new** to add the
-  finished composition to your collection.
+  Select a layer to move it forward or backward. **Adjust** rotates the selected
+  layer and can keep, remove, or replace its white outline. **Save as new** adds
+  the finished composition to your collection.
 - The keyboard starts with ordinary keys and no extra Stickers/Manage bar. Tap
   the sticker icon at the far left of its toolbar to replace the keys with your
   collection at the same height. Tap the keyboard icon to return to typing.

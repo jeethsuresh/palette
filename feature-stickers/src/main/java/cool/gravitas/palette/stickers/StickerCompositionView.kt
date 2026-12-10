@@ -15,6 +15,7 @@ class StickerCompositionView(
     private val composition: StickerComposition,
     private val busy: Boolean,
     onAdd: () -> Unit,
+    onAdjust: (Int, () -> Unit) -> Unit,
     onSave: () -> Unit,
     onDiscard: () -> Unit,
 ) : LinearLayout(context) {
@@ -23,6 +24,7 @@ class StickerCompositionView(
     private val layerScroll = HorizontalScrollView(context).apply { addView(layers) }
     private val backward = S.button(context, "Lower") { composition.moveLayer(-1); refreshLayers() }
     private val forward = S.button(context, "Raise") { composition.moveLayer(1); refreshLayers() }
+    private val adjust = S.button(context, "Adjust") { onAdjust(composition.selectedIndex, workspace::invalidate) }
     private val remove = S.button(context, "Remove") { composition.removeSelected(); refreshLayers() }
     private val save = S.button(context, "Save as new", true, "check", onSave)
     private val add = S.button(context, "Add sticker", icon = "add", action = onAdd)
@@ -40,9 +42,10 @@ class StickerCompositionView(
         content.addView(S.label(context, "Layers", 16f, bold = true))
         content.addView(layerScroll, LayoutParams(-1, -2))
         content.addView(LinearLayout(context).apply {
-            addView(backward.apply { contentDescription = "Move layer backward" }, buttonLayout())
-            addView(forward.apply { contentDescription = "Move layer forward" }, buttonLayout())
-            addView(remove.apply { contentDescription = "Remove selected layer" }, buttonLayout())
+            addView(backward.apply { contentDescription = "Move layer backward" }, toolLayout(backward))
+            addView(forward.apply { contentDescription = "Move layer forward" }, toolLayout(forward))
+            addView(adjust.apply { contentDescription = "Rotate or outline selected layer" }, toolLayout(adjust))
+            addView(remove.apply { contentDescription = "Remove selected layer" }, toolLayout(remove))
         })
         content.addView(S.button(context, "Discard draft", action = onDiscard).apply { isEnabled = !busy })
         addView(LinearLayout(context).apply {
@@ -91,6 +94,7 @@ class StickerCompositionView(
         }
         backward.isEnabled = !busy && selected > 0
         forward.isEnabled = !busy && selected in 0 until count - 1
+        adjust.isEnabled = !busy && selected >= 0
         remove.isEnabled = !busy && selected >= 0
         add.isEnabled = !busy && composition.canAdd
         save.isEnabled = !busy && count > 0
@@ -98,5 +102,9 @@ class StickerCompositionView(
     }
 
     private fun buttonLayout() = LayoutParams(0, dp(50), 1f).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) }
+    private fun toolLayout(button: Button): LayoutParams {
+        button.setPadding(dp(4), dp(8), dp(4), dp(8))
+        return buttonLayout()
+    }
     private fun dp(value: Int) = S.dp(context, value)
 }

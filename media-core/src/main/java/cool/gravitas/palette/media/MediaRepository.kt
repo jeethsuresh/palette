@@ -15,14 +15,17 @@ class MediaRepository(context: Context) {
     private val context = context.applicationContext
     private val root = File(context.filesDir, "palette")
     private val media = File(root, "media")
+    private val stickerBases = File(root, "sticker-bases")
     private val index = AtomicFile(File(root, "library.json"))
 
     fun list(): List<MediaItem> = synchronized(lock) { read() }
     fun find(id: String): MediaItem? = list().find { it.id == id }
 
-    fun save(feature: PaletteFeature, mimeType: String, bytes: ByteArray, name: String, tags: List<String>, collection: String, durationMs: Long = 0): MediaItem = synchronized(lock) {
+    /** An empty sticker base marks the delivered PNG as already outline-free. */
+    fun save(feature: PaletteFeature, mimeType: String, bytes: ByteArray, name: String, tags: List<String>, collection: String, durationMs: Long = 0, stickerBase: ByteArray? = null): MediaItem = synchronized(lock) {
         require(bytes.size in 1..8_000_000)
         require(durationMs in 0..30_000)
+        require(stickerBase == null || (feature.id == PaletteFeatures.stickers.id && stickerBase.size <= 8_000_000))
         if (feature.id == PaletteFeatures.sounds.id) require(durationMs >= 50) { "Sounds need a duration between 0.05 and 30 seconds" }
         val extension = requireNotNull(feature.formats[mimeType]) { "Unsupported media format" }
         require(validExtension.matches(extension))
@@ -32,12 +35,16 @@ class MediaRepository(context: Context) {
             cleanCollection(collection, feature.id), mimeType, System.currentTimeMillis(), extension = extension, durationMs = durationMs)
         check(media.isDirectory || media.mkdirs()) { "Could not create media storage" }
         val target = file(item)
-        val atomic = AtomicFile(target)
-        val stream = atomic.startWrite()
-        try { stream.write(bytes); atomic.finishWrite(stream) }
-        catch (error: Exception) { atomic.failWrite(stream); throw error }
-        try { write(items + item) }
-        catch (error: Exception) { target.delete(); throw error }
+        val base = stickerBase?.let { stickerBasePath(item) }
+        try {
+            writeAsset(target, bytes)
+            stickerBase?.let { writeAsset(requireNotNull(base), it) }
+            write(items + item)
+        } catch (error: Exception) {
+            AtomicFile(target).delete()
+            base?.let { AtomicFile(it).delete() }
+            throw error
+        }
         item
     }
 
@@ -52,6 +59,7 @@ class MediaRepository(context: Context) {
         val item = items.find { it.id == id } ?: return@synchronized
         write(items.filterNot { it.id == id })
         file(item).delete()
+        if (item.featureId == PaletteFeatures.stickers.id) AtomicFile(stickerBasePath(item)).delete()
         Unit
     }
 
@@ -62,6 +70,25 @@ class MediaRepository(context: Context) {
     }
 
     fun uri(item: MediaItem): Uri = FileProvider.getUriForFile(context, "${context.packageName}.media", file(item))
+
+    fun stickerBaseFile(item: MediaItem): File? {
+        if (item.featureId != PaletteFeatures.stickers.id) return null
+        val base = stickerBasePath(item)
+        if (!base.isFile) return null
+        return if (base.length() == 0L) file(item) else base
+    }
+
+    private fun stickerBasePath(item: MediaItem): File {
+        require(validId.matches(item.id)) { "Invalid media ID" }
+        return File(stickerBases, "${item.id}.png")
+    }
+
+    private fun writeAsset(file: File, bytes: ByteArray) {
+        val atomic = AtomicFile(file)
+        val stream = atomic.startWrite()
+        try { stream.write(bytes); atomic.finishWrite(stream) }
+        catch (error: Exception) { atomic.failWrite(stream); throw error }
+    }
 
     private fun update(id: String, transform: (MediaItem) -> MediaItem) = synchronized(lock) {
         val items = read()

@@ -4,6 +4,7 @@ package cool.gravitas.palette.stickers
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Bundle
@@ -22,6 +23,8 @@ internal class CompositionCanvas(
     private val board = RectF()
     private val selection = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rotation = Matrix()
+    private val handle = FloatArray(2)
     private val density = resources.displayMetrics.density
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val scale get() = board.width() / StickerComposition.SIDE
@@ -76,6 +79,8 @@ internal class CompositionCanvas(
 
         if (isEnabled && composition.selectedIndex >= 0) {
             selectedBounds()
+            canvas.save()
+            canvas.rotate(composition.placement(composition.selectedIndex).rotation.toFloat(), selection.centerX(), selection.centerY())
             paint.color = S.purple
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 2 * density
@@ -84,6 +89,7 @@ internal class CompositionCanvas(
             canvas.drawCircle(selection.right, selection.bottom, 8 * density, paint)
             paint.color = Color.WHITE
             canvas.drawCircle(selection.right, selection.bottom, 4 * density, paint)
+            canvas.restore()
         }
     }
 
@@ -100,8 +106,14 @@ internal class CompositionCanvas(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val previous = composition.selectedIndex
-                if (previous >= 0) selectedBounds()
-                val resize = previous >= 0 && hypot(event.x - selection.right, event.y - selection.bottom) <= 18 * density
+                if (previous >= 0) {
+                    selectedBounds()
+                    handle[0] = selection.right
+                    handle[1] = selection.bottom
+                    rotation.setRotate(composition.placement(previous).rotation.toFloat(), selection.centerX(), selection.centerY())
+                    rotation.mapPoints(handle)
+                }
+                val resize = previous >= 0 && hypot(event.x - handle[0], event.y - handle[1]) <= 18 * density
                 val hit = if (resize) previous else composition.hit((event.x - board.left) / scale, (event.y - board.top) / scale)
                 if (hit < 0) return super.onTouchEvent(event)
                 parent.requestDisallowInterceptTouchEvent(true)

@@ -78,6 +78,79 @@ class StickerCompositionTest {
         }
     }
 
+    @Test
+    fun rotationChangesRenderingAndHitTestingAndRestoresWithThePlacement() {
+        val file = artwork { it.drawRect(16f, 24f, 48f, 40f, Paint().apply { color = Color.GREEN }) }
+        try {
+            val composition = StickerComposition()
+            composition.add("green", "Green", file)
+            composition.place(0, 128f, 192f, 256f)
+            assertEquals(Color.GREEN, pixel(composition, 145, 256))
+            composition.setAppearance(0, 90, StickerComposition.ORIGINAL_OUTLINE)
+            assertEquals(-1, composition.hit(145f, 256f))
+            assertEquals(0, composition.hit(256f, 145f))
+            assertEquals(Color.TRANSPARENT, pixel(composition, 145, 256))
+            assertEquals(Color.GREEN, pixel(composition, 256, 145))
+
+            val restored = StickerComposition()
+            restored.add("green", "Green", file, composition.placement(0))
+            assertArrayEquals(composition.png(), restored.png())
+            // Drag the rotated lower-right corner along its diagonal to enlarge it.
+            restored.resizeFromCorner(0, restored.placement(0), -20f, 40f)
+            assertEquals(296f, restored.placement(0).size, .01f)
+            assertEquals(90, restored.placement(0).rotation)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun replacesOneOutlineWithoutChangingAnIndependentCopyOrRemovingWhiteArtwork() {
+        val base = artwork {
+            val paint = Paint().apply { color = Color.RED }
+            it.drawRect(12f, 12f, 52f, 52f, paint)
+            paint.color = Color.WHITE
+            it.drawRect(20f, 20f, 24f, 24f, paint)
+        }
+        val outlined = artwork {
+            val paint = Paint().apply { color = Color.WHITE }
+            it.drawRect(8f, 8f, 56f, 56f, paint)
+            paint.color = Color.RED
+            it.drawRect(12f, 12f, 52f, 52f, paint)
+            paint.color = Color.WHITE
+            it.drawRect(20f, 20f, 24f, 24f, paint)
+        }
+        try {
+            val composition = StickerComposition()
+            composition.add("red", "Red", outlined, outlineBase = base)
+            composition.place(0, 64f, 64f, 240f)
+            composition.add("red", "Red", outlined, outlineBase = base)
+            composition.place(1, 340f, 64f, 120f)
+            assertEquals(Color.WHITE, pixel(composition, 70, 160))
+            composition.setAppearance(0, 0, 0)
+            assertEquals(Color.TRANSPARENT, pixel(composition, 70, 160))
+            assertEquals(Color.WHITE, pixel(composition, 132, 132))
+            assertEquals(Color.WHITE, pixel(composition, 345, 120))
+            composition.setAppearance(0, 0, 20)
+            assertEquals(Color.TRANSPARENT, pixel(composition, 65, 160))
+            assertEquals(Color.WHITE, pixel(composition, 79, 160))
+            assertEquals(Color.RED, pixel(composition, 90, 160))
+            val clean = composition.outlineFreePng()
+            val decoded = BitmapFactory.decodeByteArray(clean, 0, clean.size)
+            try { assertEquals(Color.TRANSPARENT, decoded.getPixel(79, 160)) } finally { decoded.recycle() }
+
+            val legacy = StickerComposition()
+            legacy.add("red", "Red", outlined)
+            legacy.place(0, 64f, 64f, 240f)
+            legacy.setAppearance(0, 0, 0)
+            assertEquals(Color.TRANSPARENT, pixel(legacy, 70, 160))
+            assertEquals(Color.WHITE, pixel(legacy, 132, 132))
+        } finally {
+            base.delete()
+            outlined.delete()
+        }
+    }
+
     private fun artwork(draw: (Canvas) -> Unit): File {
         val directory = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
         val file = File.createTempFile("composition_", ".png", directory)
