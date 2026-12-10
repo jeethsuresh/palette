@@ -11,16 +11,20 @@ import android.graphics.RectF
 import java.io.ByteArrayOutputStream
 import kotlin.math.*
 
-/** Bounded mask history keeps editing independent of the UI and the saved media library. */
+/** Original pixels, explicit user labels and replaceable automatic results are independent. */
 class StickerDocument(val source: Bitmap) {
     private val width = source.width.also { require(it in 1..1024) }
     private val height = source.height.also { require(it in 1..1024) }
     private val pixels = IntArray(width * height).also { source.getPixels(it, 0, width, 0, 0, width, height) }
-    var mask = ByteArray(pixels.size) { 255.toByte() }
+    var keepMask = ByteArray(pixels.size)
         private set
-    var inclusionMask: ByteArray? = null
+    var eraseMask = ByteArray(pixels.size)
         private set
-    data class EditState(val pixels: ByteArray, val inclusion: ByteArray?)
+    var automaticMask: ByteArray? = null
+        private set
+    data class EditState(val keep: ByteArray, val erase: ByteArray, val automatic: ByteArray?) {
+        val bytes get() = keep.size + erase.size + (automatic?.size ?: 0)
+    }
     private val past = ArrayDeque<EditState>()
     private val future = ArrayDeque<EditState>()
     var revision = 0
@@ -28,123 +32,89 @@ class StickerDocument(val source: Bitmap) {
     var outline = 10
     val canUndo get() = past.isNotEmpty()
     val canRedo get() = future.isNotEmpty()
+    val hasInclusion get() = keepMask.any { it.toInt() != 0 }
+    val hasGuides get() = hasInclusion || eraseMask.any { it.toInt() != 0 }
+    // A previous empty/partial result must never prevent another attempt.
+    val canCutout get() = pixels.indices.any { Color.alpha(pixels[it]) > 0 && eraseMask[it].toInt() == 0 }
 
-    init { require(width in 1..1024 && height in 1..1024) }
-
-    val hasInclusion get() = inclusionMask != null
-    val hasContent get() = pixels.indices.any { Color.alpha(pixels[it]) * min(mask[it].toInt() and 255, inclusionMask?.get(it)?.toInt()?.and(255) ?: 255) > 0 }
-    fun snapshot() = EditState(mask.copyOf(), inclusionMask?.copyOf())
+    fun snapshot() = EditState(keepMask.copyOf(), eraseMask.copyOf(), automaticMask?.copyOf())
     fun checkpoint() { remember(snapshot()) }
-
-    private fun remember(before: EditState) {
-        past.addLast(before)
-        if (past.size > 12) past.removeFirst()
-        future.clear()
-        revision++
-    }
-
-    fun commitEdit(before: EditState) {
-        if (!before.pixels.contentEquals(mask) || !sameInclusion(before.inclusion, inclusionMask)) remember(before)
-    }
-
-    private fun sameInclusion(a: ByteArray?, b: ByteArray?) = if (a == null) b == null else b != null && a.contentEquals(b)
-
-    fun restoreEdit(state: EditState) {
-        require(state.pixels.size == mask.size && (state.inclusion == null || state.inclusion.size == mask.size))
-        mask = state.pixels.copyOf(); inclusionMask = state.inclusion?.copyOf()
-    }
-
-    fun commitMaskEdit(before: ByteArray) {
-        require(before.size == mask.size)
-        remember(EditState(before.copyOf(), inclusionMask?.copyOf()))
-    }
-
-    fun brush(x: Float, y: Float, radius: Float, restore: Boolean) {
-        brushInto(mask, x, y, radius, restore)
-    }
-
-    fun highlight(x: Float, y: Float, radius: Float, subtract: Boolean = false) {
-        if (inclusionMask == null) {
-            if (subtract) return
-            inclusionMask = ByteArray(mask.size)
+    private fun remember(before: EditState) { past.addLast(before); future.clear(); trimHistory() }
+    private fun trimHistory() {
+        while (past.size + future.size > 12 || past.sumOf { it.bytes } + future.sumOf { it.bytes } > 16 * 1024 * 1024) {
+            if (past.isNotEmpty()) past.removeFirst() else future.removeFirst()
         }
-        brushInto(requireNotNull(inclusionMask), x, y, radius, !subtract)
+    }
+    fun commitEdit(before: EditState) {
+        if (!before.keep.contentEquals(keepMask) || !before.erase.contentEquals(eraseMask) || !same(before.automatic, automaticMask)) remember(before)
+    }
+    private fun same(a: ByteArray?, b: ByteArray?) = if (a == null) b == null else b != null && a.contentEquals(b)
+    fun restoreEdit(state: EditState) {
+        require(state.keep.size == pixels.size && state.erase.size == pixels.size && (state.automatic == null || state.automatic.size == pixels.size))
+        require(state.keep.indices.none { state.keep[it].toInt() != 0 && state.erase[it].toInt() != 0 })
+        keepMask = state.keep.copyOf(); eraseMask = state.erase.copyOf(); automaticMask = state.automatic?.copyOf(); revision++
     }
 
-    private fun brushInto(target: ByteArray, x: Float, y: Float, radius: Float, restore: Boolean) {
+    /** The latest explicit stroke wins wherever keep and erase would overlap. */
+    fun brush(x: Float, y: Float, radius: Float, restore: Boolean) = paint(x, y, radius, if (restore) 0 else -1)
+    fun highlight(x: Float, y: Float, radius: Float, subtract: Boolean = false) = paint(x, y, radius, if (subtract) 2 else 1)
+    private fun paint(x: Float, y: Float, radius: Float, kind: Int) {
         require(x.isFinite() && y.isFinite() && radius.isFinite() && radius > 0)
-        for (py in max(0, floor(y - radius - 1).toInt())..min(height - 1, ceil(y + radius + 1).toInt())) {
-            for (px in max(0, floor(x - radius - 1).toInt())..min(width - 1, ceil(x + radius + 1).toInt())) {
-                val coverage = (radius + .5f - hypot(px + .5f - x, py + .5f - y)).coerceIn(0f, 1f)
-                if (coverage == 0f) continue
-                val index = py * width + px
-                val old = target[index].toInt() and 255
-                target[index] = (old + ((if (restore) 255 else 0) - old) * coverage).roundToInt().toByte()
+        var changed = false
+        for (py in max(0, floor(y - radius).toInt())..min(height - 1, ceil(y + radius).toInt())) {
+            for (px in max(0, floor(x - radius).toInt())..min(width - 1, ceil(x + radius).toInt())) {
+                if (hypot(px + .5f - x, py + .5f - y) > radius) continue
+                val i = py * width + px
+                val keep = if (kind == 1) 255.toByte() else 0.toByte()
+                val erase = if (kind == -1) 255.toByte() else if (kind == 2) eraseMask[i] else 0.toByte()
+                if (keepMask[i] != keep || eraseMask[i] != erase) changed = true
+                keepMask[i] = keep; eraseMask[i] = erase
             }
         }
+        if (changed) revision++
     }
-
-    fun applySegmentation(confidence: FloatArray) {
-        require(confidence.size == mask.size && confidence.all { it.isFinite() })
-        val remaining = effectiveMask()
-        val result = ByteArray(mask.size) { min(remaining[it].toInt() and 255, (confidence[it].coerceIn(0f, 1f) * 255).roundToInt()).toByte() }
-        checkpoint()
-        mask = result
+    fun clearInclusion() { if (hasInclusion) { checkpoint(); keepMask.fill(0); revision++ } }
+    fun reset() {
+        if (hasGuides || automaticMask != null) {
+            checkpoint(); keepMask.fill(0); eraseMask.fill(0); automaticMask = null; revision++
+        }
     }
-
-    fun clearInclusion() { if (inclusionMask != null) { checkpoint(); inclusionMask = null } }
-    fun reset() { checkpoint(); mask.fill(255.toByte()); inclusionMask = null }
-    fun undo() { if (past.isNotEmpty()) { future.addLast(snapshot()); restoreEdit(past.removeLast()); revision++ } }
-    fun redo() { if (future.isNotEmpty()) { past.addLast(snapshot()); restoreEdit(future.removeLast()); revision++ } }
-    fun restoreMask(bytes: ByteArray) { require(bytes.size == mask.size); mask = bytes.copyOf() }
-    fun restoreInclusion(bytes: ByteArray?) { require(bytes == null || bytes.size == mask.size); inclusionMask = bytes?.copyOf() }
-
-    fun effectiveMask() = ByteArray(mask.size) { min(mask[it].toInt() and 255, inclusionMask?.get(it)?.toInt()?.and(255) ?: 255).toByte() }
-
+    fun undo() { if (past.isNotEmpty()) { future.addLast(snapshot()); restoreEdit(past.removeLast()); trimHistory() } }
+    fun redo() { if (future.isNotEmpty()) { past.addLast(snapshot()); restoreEdit(future.removeLast()); trimHistory() } }
+    fun effectiveMask() = ByteArray(pixels.size) { i ->
+        when { eraseMask[i].toInt() != 0 -> 0; keepMask[i].toInt() != 0 -> 255.toByte(); else -> automaticMask?.get(i) ?: 255.toByte() }
+    }
     class CutoutInput internal constructor(
-        val bitmap: Bitmap, internal val bounds: android.graphics.Rect,
-        internal val remaining: ByteArray, internal val owner: StickerDocument, internal val revision: Int,
-    ) : AutoCloseable { override fun close() { bitmap.recycle() } }
-
-    /** Crop the remaining photo and replace excluded RGB, rather than hiding it only in alpha. */
-    fun prepareCutout(): CutoutInput {
-        val remaining = effectiveMask()
-        var left = width; var top = height; var right = -1; var bottom = -1
-        for (i in pixels.indices) if (Color.alpha(pixels[i]) * (remaining[i].toInt() and 255) > 0) {
-            left = min(left, i % width); right = max(right, i % width)
-            top = min(top, i / width); bottom = max(bottom, i / width)
-        }
-        require(right >= left && bottom >= top) { "Nothing selected yet. Paint a mask or restore part of the photo." }
-        val bounds = android.graphics.Rect(max(0, left - 12), max(0, top - 12), min(width, right + 13), min(height, bottom + 13))
-        val input = IntArray(bounds.width() * bounds.height()) { i ->
-            val index = (bounds.top + i / bounds.width()) * width + bounds.left + i % bounds.width()
-            val pixel = pixels[index]
-            val alpha = Color.alpha(pixel) * (remaining[index].toInt() and 255) / 255
-            fun matte(channel: Int) = (channel * alpha + 236 * (255 - alpha)) / 255
-            Color.rgb(matte(Color.red(pixel)), matte(Color.green(pixel)), matte(Color.blue(pixel)))
-        }
-        return CutoutInput(Bitmap.createBitmap(input, bounds.width(), bounds.height(), Bitmap.Config.ARGB_8888), bounds, remaining, this, revision)
+        val bitmap: Bitmap, val keep: ByteArray, val erase: ByteArray, val previous: ByteArray?,
+        internal val owner: StickerDocument, internal val revision: Int,
+    ) : AutoCloseable {
+        val hasGuides get() = keep.any { it.toInt() != 0 } || erase.any { it.toInt() != 0 }
+        override fun close() { bitmap.recycle() }
     }
-
+    /** Each round starts from the original photo, with user labels supplied separately. */
+    fun prepareCutout(): CutoutInput {
+        require(canCutout) { "Everything is erased. Unmark an area before running cutout again." }
+        return CutoutInput(Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888), keepMask.copyOf(), eraseMask.copyOf(), automaticMask?.copyOf(), this, revision)
+    }
     fun applySegmentation(input: CutoutInput, confidence: FloatArray) {
         require(input.owner === this && input.revision == revision) { "The photo changed. Run cutout again." }
-        val bounds = input.bounds
-        require(confidence.size == bounds.width() * bounds.height() && confidence.all { it.isFinite() }) { "Subject mask did not match the remaining photo" }
-        val result = ByteArray(mask.size)
-        for (i in confidence.indices) {
-            val index = (bounds.top + i / bounds.width()) * width + bounds.left + i % bounds.width()
-            result[index] = min(input.remaining[index].toInt() and 255, (confidence[i].coerceIn(0f, 1f) * 255).roundToInt()).toByte()
-        }
-        checkpoint(); mask = result
+        applySegmentation(confidence)
     }
-
+    fun applySegmentation(confidence: FloatArray) {
+        require(confidence.size == pixels.size && confidence.all { it.isFinite() }) { "Subject mask did not match the photo" }
+        val result = ByteArray(pixels.size) { (confidence[it].coerceIn(0f, 1f) * 255).roundToInt().toByte() }
+        if (!same(result, automaticMask)) { checkpoint(); automaticMask = result; revision++ }
+    }
     fun cutout(): Bitmap {
         val remaining = effectiveMask()
         return Bitmap.createBitmap(IntArray(pixels.size) { i ->
-        val alpha = Color.alpha(pixels[i]) * (remaining[i].toInt() and 255) / 255
-        (pixels[i] and 0x00ffffff) or (alpha shl 24)
-    }, width, height, Bitmap.Config.ARGB_8888)
+            val alpha = Color.alpha(pixels[i]) * (remaining[i].toInt() and 255) / 255
+            (pixels[i] and 0x00ffffff) or (alpha shl 24)
+        }, width, height, Bitmap.Config.ARGB_8888)
     }
+    fun guideOverlay(): Bitmap = Bitmap.createBitmap(IntArray(pixels.size) { i ->
+        when { eraseMask[i].toInt() != 0 -> 0x77EC5869; keepMask[i].toInt() != 0 -> 0x88FF77A8.toInt(); else -> 0 }
+    }, width, height, Bitmap.Config.ARGB_8888)
 
     fun render(): Bitmap {
         var left = width; var top = height; var right = -1; var bottom = -1
@@ -153,7 +123,7 @@ class StickerDocument(val source: Bitmap) {
             val x = i % width; val y = i / width
             left = min(left, x); right = max(right, x); top = min(top, y); bottom = max(bottom, y)
         }
-        require(right >= left && bottom >= top) { "The sticker is empty. Restore part of the photo first." }
+        require(right >= left && bottom >= top) { "The sticker is empty. Add a keep mark or unmark an erased area." }
         val output = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
         val cutout = cutout()

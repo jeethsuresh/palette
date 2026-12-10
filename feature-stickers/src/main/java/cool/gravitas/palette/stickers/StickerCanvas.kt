@@ -16,16 +16,17 @@ class StickerCanvas(context: Context, val document: StickerDocument) : View(cont
     var onEdited: () -> Unit = {}
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private var preview = document.cutout()
-    private val highlightFilter = PorterDuffColorFilter(S.pink, PorterDuff.Mode.SRC_IN)
+    private var guides = document.guideOverlay()
     private val clip = Path()
     private val transform = RectF()
     private var previous: PointF? = null
     private var cursor: PointF? = null
     private var beforeStroke: StickerDocument.EditState? = null
-    init { contentDescription = "Sticker canvas. Paint a mask to keep parts, or erase and restore the photo."; isFocusable = true; refresh() }
+    init { contentDescription = "Sticker canvas. Mask marks must-keep pixels; Erase marks excluded pixels; Unmark clears brush marks."; isFocusable = true; refresh() }
 
     fun refresh() {
         preview.recycle(); preview = document.cutout()
+        guides.recycle(); guides = document.guideOverlay()
         invalidate()
     }
 
@@ -47,15 +48,10 @@ class StickerCanvas(context: Context, val document: StickerDocument) : View(cont
         val scale = min((width - padding * 2f) / preview.width, (height - padding * 2f) / preview.height)
         val w = preview.width * scale; val h = preview.height * scale
         transform.set((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2)
-        if (tool == StrokeTool.MASK_ADD || tool == StrokeTool.MASK_REMOVE || tool == StrokeTool.RESTORE) {
-            paint.alpha = 42; canvas.drawBitmap(document.source, null, transform, paint); paint.alpha = 255
-        }
+        // Keep the original visible enough to mark subjects missed by an earlier round.
+        paint.alpha = 48; canvas.drawBitmap(document.source, null, transform, paint); paint.alpha = 255
         canvas.drawBitmap(preview, null, transform, paint)
-        if ((tool == StrokeTool.MASK_ADD || tool == StrokeTool.MASK_REMOVE) && document.hasInclusion) {
-            paint.colorFilter = highlightFilter; paint.alpha = 90
-            canvas.drawBitmap(preview, null, transform, paint)
-            paint.colorFilter = null; paint.alpha = 255
-        }
+        canvas.drawBitmap(guides, null, transform, paint)
         cursor?.let { point ->
             paint.style = Paint.Style.STROKE; paint.strokeWidth = S.dp(context, 2).toFloat(); paint.color = Color.WHITE
             canvas.drawCircle(point.x, point.y, brushSize * resources.displayMetrics.density, paint)

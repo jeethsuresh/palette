@@ -4,24 +4,37 @@
 | --- | --- | --- |
 | `app` | Main app shell, safe destination navigation, setup, library/detail screens and Android import/share/export flows | Core, stickers, keyboard, Studio UI |
 | `media-core` | Feature descriptors, opaque assets, metadata, local atomic repository, search/favorites/recents, MIME policy and scoped URI provider | AndroidX Core |
-| `feature-stickers` | Bounded photo import, inclusion/erase masks, draft files, cutout canvas, editor controls, optional subject segmentation, PNG rendering | Core, Studio UI, ExifInterface, ML Kit |
+| `feature-stickers` | Bounded photo import, independent keep/erase/automatic masks, draft files, cutout canvas, editor controls, local subject segmentation, PNG rendering | Core, Studio UI, ExifInterface, OpenCV DNN/GrabCut |
 | `keyboard-media` | Saved-media selector, asynchronous thumbnails, local search, image insertion and failure feedback | Core, Studio UI, AndroidX Core |
 | `keyboard` | Vendored Glyph/HeliBoard typing engine and a small selector host/lifecycle adapter | Keyboard media |
 | `studio-ui` | Shared colors, typography, vector icons, button feedback and decorative artwork | Android platform only |
 
 Neither the keyboard engine nor the selector depends on the sticker editor or
-ML Kit. ML work is confined to the main app. The sticker module exposes a
-`SegmentationEngine` interface returning an input-sized confidence mask;
-`StickerSegmentation.create()` selects the current ML Kit adapter. A bundled
-ONNX/TFLite engine can replace it without changing the editor or IME. `StickerSegmentation.run`
-prepares a cropped, neutral-matted image from the current remaining pixels and maps
-the confidence result back to the original photo coordinates. Its result is bounded
-by the prior edits and inclusion mask, so neither erased nor unselected pixels can
-be resurrected by a model. Soft edge alpha is capped rather than repeatedly multiplied.
-Empty input, malformed confidence and stale results leave the draft intact; model
-and temporary bitmap resources close on success and failure. The selector only reads finished
-assets from the local repository and commits a URI to an explicitly compatible
-editor. Each new editor belongs in a separate feature module.
+OpenCV. ML work is confined to the main app. `SegmentationEngine` accepts a
+`StickerDocument.CutoutInput` containing the full original photo, explicit keep
+and erase labels, and an optional previous automatic result. It returns an
+input-sized confidence mask; `StickerSegmentation.create(context)` selects the
+bundled U2NETP proposal plus guided OpenCV GrabCut implementation.
+
+Each round predicts subjects from the original RGB using the pinned 320 × 320
+U2NETP ONNX model. With manual labels, GrabCut uses the proposal as probable
+foreground/background and user marks as sure foreground/background. A soft region
+around keep scribbles helps it learn surrounding subject colors; it is not a
+stencil. Graph-cut work is bounded to 512 pixels per side, then mapped back to the
+original coordinates. Both engines run on one background worker, without Google
+Play services or network downloads. The process caches the verified model network;
+per-round native matrices and temporary bitmaps are released.
+
+The document replaces only the automatic layer after a successful round. Explicit
+keep always wins over automatic removal, explicit erase always wins over automatic
+inclusion, and the latest user stroke resolves overlapping labels. Unmarked pixels
+remain the algorithm's decision. Previously removed subjects can be recovered by
+new marks without Reset; source alpha is preserved and soft automatic alpha is
+replaced rather than repeatedly multiplied. Empty input, malformed confidence and
+stale results leave the draft intact. `StickerSegmentation.run` closes the engine
+and input on success or failure. The selector only reads finished assets from the
+local repository and commits a URI to an explicitly compatible editor. Each new
+editor belongs in a separate feature module.
 
 ## Adding sounds next
 
@@ -61,13 +74,15 @@ editor changes clear selector query/results. Recents update only after accepted
 insertion. All current data is local and account-free; future account features
 must clear navigation on account/server changes as specified in the shared contract.
 
-Drafts have at most twelve undo snapshots, each containing an edit mask and an
-optional inclusion mask (at most two 1024 × 1024 byte arrays). Strokes are one undo
-operation; cancelled strokes restore both masks without adding history. App-private
-draft files retain the source and both masks across recreation. Clear mask removes
-the inclusion guide; Reset restores the entire photo. Restore explicitly restores
-photo pixels inside the current guide. A save celebration is consumed once after
-the actual save; browsing Back/Forward never repeats it or any save.
+Drafts have three independent byte-mask layers: must-keep, must-exclude and an
+optional automatic result, each at most 1024 × 1024. Undo/redo retains at most twelve
+snapshots with a combined 16 MiB budget. Strokes are one undo operation; cancelled
+strokes restore all layers without adding history. An atomic draft snapshot retains
+all layers across recreation. Legacy combined masks migrate as automatic results,
+so old cutouts do not become permanent erase labels. Subtract removes keep marks;
+Unmark clears either manual label; Clear keep clears positives; Reset clears all
+labels and the automatic result. A save celebration is consumed once after the
+actual save; browsing Back/Forward never repeats it or any save.
 Navigation contains only screen/item identifiers, never save/send/play operations.
 A saved or discarded editor is invalidated, so Forward cannot recreate or resave it.
 
@@ -80,9 +95,10 @@ repository follows that instruction: one independent Palette app containing the
 studio and copied keyboard, with no runtime dependency on Glyph.
 
 The first implementation uses a small atomic local index behind `MediaRepository`
-and the replaceable ML Kit segmentation adapter. Room and a bundled ONNX model
-were options discussed in the brainstorm, rather than committed requirements.
-Native WhatsApp packs, app-specific sticker export, multiple-subject selection,
+and a replaceable local segmentation adapter. Version 0.3 bundles a lightweight
+ONNX subject model and native guided refinement. Room remains a possible future
+storage implementation.
+Native WhatsApp packs, app-specific sticker export, separate saved subject instances,
 extra effects, GIF discovery, audio editing/playback, and launcher shortcuts are
 follow-up features. The current scope is static sticker creation, organization,
 share/export, and keyboard selection.

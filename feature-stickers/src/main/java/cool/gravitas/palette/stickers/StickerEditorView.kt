@@ -60,6 +60,7 @@ class StickerEditorView(
         lateinit var addMask: Button
         lateinit var subtractMask: Button
         fun refresh() {
+            if (!document.hasInclusion) draft.subtractMask = false
             canvas.tool = when (draft.tool) {
                 EditorTool.MASK -> if (draft.subtractMask) StrokeTool.MASK_REMOVE else StrokeTool.MASK_ADD
                 EditorTool.ERASE -> StrokeTool.ERASE
@@ -69,15 +70,16 @@ class StickerEditorView(
             maskActions.visibility = if (draft.tool == EditorTool.MASK) VISIBLE else GONE
             S.select(addMask, !draft.subtractMask); S.select(subtractMask, draft.subtractMask)
             clearMask.isEnabled = document.hasInclusion && !busy
+            subtractMask.isEnabled = document.hasInclusion && !busy
             undo.isEnabled = document.canUndo && !busy; undo.alpha = if (undo.isEnabled) 1f else .35f
             redo.isEnabled = document.canRedo && !busy; redo.alpha = if (redo.isEnabled) 1f else .35f
             hint.text = when (draft.tool) {
-                EditorTool.MASK -> if (document.hasInclusion) "Pink stays in. Everything outside your mask stays out." else "Paint over the parts to keep. We’ll find the subject inside."
-                EditorTool.ERASE -> "Brush away the unwanted bits. Cutout uses what’s left."
-                EditorTool.RESTORE -> "Bring back the photo. Your inclusion mask still applies."
+                EditorTool.MASK -> "Pink must stay. Unmarked areas are decided by cutout."
+                EditorTool.ERASE -> "Red must go. Erase unwanted parts, then run cutout again."
+                EditorTool.RESTORE -> "Clear keep and erase marks. Cutout can decide these areas again."
             }
         }
-        listOf(Triple(EditorTool.MASK, "Mask", "mask"), Triple(EditorTool.ERASE, "Erase", "erase"), Triple(EditorTool.RESTORE, "Restore", "restore")).forEach { (tool, label, icon) ->
+        listOf(Triple(EditorTool.MASK, "Mask", "mask"), Triple(EditorTool.ERASE, "Erase", "erase"), Triple(EditorTool.RESTORE, "Unmark", "restore")).forEach { (tool, label, icon) ->
             val button = S.button(context, label) { draft.tool = tool; refresh(); canvas.refresh() }.apply {
                 textSize = 12f; isEnabled = !busy
                 setPadding(dp(4), dp(7), dp(4), dp(7))
@@ -90,7 +92,7 @@ class StickerEditorView(
         content.addView(modes, full(72))
         addMask = action("Add", busy) { draft.subtractMask = false; refresh() }
         subtractMask = action("Subtract", busy) { draft.subtractMask = true; refresh() }
-        clearMask = action("Clear mask", busy) { document.clearInclusion(); canvas.refresh(); refresh() }
+        clearMask = action("Clear keep", busy) { document.clearInclusion(); canvas.refresh(); refresh() }
         maskActions.addView(addMask, weighted()); maskActions.addView(subtractMask, weighted()); maskActions.addView(clearMask, weighted())
         content.addView(maskActions, full(52))
         val history = row()
@@ -109,8 +111,8 @@ class StickerEditorView(
             progressTintList = android.content.res.ColorStateList.valueOf(S.purple)
             setOnSeekBarChangeListener(slider { draft.brushSize = it + 5; canvas.brushSize = draft.brushSize.toFloat(); brushLabel.text = "Brush size   ${draft.brushSize}" })
         }, full(40))
-        content.addView(S.button(context, if (busy) "Working on your sticker…" else "Auto cutout", true, "sparkle", onAutoCutout).apply { isEnabled = !busy }, full(56))
-        content.addView(S.label(context, "Your mask + your edits. Then a little cutout magic.", 12f, S.muted).apply { gravity = Gravity.CENTER }, full(-2))
+        content.addView(S.button(context, if (busy) "Working on your sticker…" else if (document.automaticMask != null) "Cutout again" else "Auto cutout", true, "sparkle", onAutoCutout).apply { isEnabled = !busy; contentDescription = "Auto cutout" }, full(56))
+        content.addView(S.label(context, "Mask / erase → cutout → refine → cutout again.", 12f, S.muted).apply { gravity = Gravity.CENTER }, full(-2))
         content.addView(S.label(context, "Finishing touches", 23f, bold = true).apply { setPadding(0, dp(20), 0, dp(12)) })
         val outlineLabel = S.label(context, "White outline   ${document.outline}", 13f, S.muted, true)
         content.addView(outlineLabel)
@@ -129,7 +131,7 @@ class StickerEditorView(
         input("Collection", draft.collection) { draft.collection = it }
         content.addView(action("Preview sticker", busy, "sparkle") {
             try { onPreview(document.render()) }
-            catch (error: IllegalArgumentException) { onMessage(error.message ?: "Restore part of the photo first") }
+            catch (error: IllegalArgumentException) { onMessage(error.message ?: "Add a keep mark or unmark an erased area") }
         }, full(52))
         content.addView(action("Discard draft", busy, "trash", onDiscard), full(52))
         addView(S.button(context, "Save sticker", true, "add", onSave).apply { isEnabled = !busy }, full(56))

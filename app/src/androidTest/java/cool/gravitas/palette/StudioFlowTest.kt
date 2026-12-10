@@ -62,12 +62,34 @@ class StudioFlowTest {
                 scenario.onActivity { activity ->
                     val view = requireNotNull(canvas(activity.window.decorView))
                     assertTrue(view.document.hasInclusion)
-                    assertTrue(requireNotNull(view.document.inclusionMask).any { (it.toInt() and 255) > 0 })
+                    assertTrue(view.document.keepMask.any { (it.toInt() and 255) > 0 })
                     view.document.checkpoint(); view.document.brush(256f, 256f, 10f, false)
                     view.refresh(); view.onEdited()
                     saved = view.document.snapshot()
                 }
                 device.takeScreenshot(File(context.getExternalFilesDir(null), "studio-editor-mask.png"))
+                // Exercise the actual bundled algorithm through the app's production action.
+                scenario.onActivity { activity -> requireNotNull(autoButton(activity.window.decorView)).performClick() }
+                awaitCanvas(scenario)
+                scenario.onActivity { activity ->
+                    val document = requireNotNull(canvas(activity.window.decorView)).document
+                    assertNotNull(document.automaticMask)
+                    assertEquals(0, Color.alpha(document.cutout().getPixel(256, 256)))
+                    assertTrue(Color.alpha(document.cutout().getPixel(230, 380)) > 200)
+                    saved = document.snapshot()
+                }
+                scenario.onActivity { activity ->
+                    val view=requireNotNull(canvas(activity.window.decorView))
+                    view.document.checkpoint();view.document.brush(230f,380f,7f,false);view.refresh();view.onEdited()
+                    requireNotNull(autoButton(activity.window.decorView)).performClick()
+                }
+                awaitCanvas(scenario)
+                scenario.onActivity { activity ->
+                    val document=requireNotNull(canvas(activity.window.decorView)).document
+                    assertEquals(0,Color.alpha(document.cutout().getPixel(230,380)))
+                    assertEquals(0,Color.alpha(document.cutout().getPixel(256,256)))
+                    saved=document.snapshot()
+                }
                 scenario.recreate(); awaitCanvas(scenario); assertDraft(scenario, saved)
                 // A committed real OS Back opens the editor's keep-draft dialog.
                 edge(false)
@@ -95,7 +117,7 @@ class StudioFlowTest {
     private fun assertDraft(scenario: ActivityScenario<MainActivity>, expected: StickerDocument.EditState) {
         scenario.onActivity { activity ->
             val document = requireNotNull(canvas(activity.window.decorView)).document
-            assertArrayEquals(expected.pixels, document.mask); assertArrayEquals(expected.inclusion, document.inclusionMask)
+            assertArrayEquals(expected.keep, document.keepMask); assertArrayEquals(expected.erase, document.eraseMask); assertArrayEquals(expected.automatic, document.automaticMask)
         }
     }
     private fun awaitCanvas(scenario: ActivityScenario<MainActivity>) {
@@ -107,6 +129,11 @@ class StudioFlowTest {
             SystemClock.sleep(50)
         }
         fail("Sticker editor did not open")
+    }
+    private fun autoButton(view: View): View? {
+        if (view.contentDescription == "Auto cutout") return view
+        if (view is ViewGroup) for (index in 0 until view.childCount) autoButton(view.getChildAt(index))?.let { return it }
+        return null
     }
     private fun canvas(view: View): StickerCanvas? {
         if (view is StickerCanvas) return view

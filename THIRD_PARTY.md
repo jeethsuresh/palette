@@ -9,11 +9,8 @@ modular saved-media repository and scoped provider; sticker creation and cutout
 editing; keyboard media selection, local search and rich-content insertion.
 All original keyboard license files, source headers and Unicode notices remain.
 
-The sticker module also uses AndroidX ExifInterface and Google's ML Kit subject
-segmentation (`16.0.0-beta1`). See the respective dependencies' license notices and
-[ML Kit terms](https://developers.google.com/ml-kit/terms). ML Kit is an optional
-automatic-cutout runtime dependency; manual cutout does not depend on a downloaded
-model. This project does not claim that Google Play services are GPL-licensed.
+The sticker module uses AndroidX ExifInterface and the bundled OpenCV/U²-Net
+components documented below. Google's ML Kit dependency was removed in 0.3.
 
 The original Glyph attribution follows.
 
@@ -84,3 +81,28 @@ index and has no Internet permission. Emoji glyphs come from Android's installed
 
 The distributed APK also contains these license texts and an attribution notice
 under Keyboard setup → Source & licenses.
+
+## OpenCV guided cutout
+
+The sticker feature uses the official pinned `org.opencv:opencv:4.13.0` Android
+package for local interactive GrabCut refinement. OpenCV is Apache-2.0 licensed;
+upstream and third-party notices are bundled in
+`feature-stickers/src/main/assets/licenses/opencv-4.13.0-notices.txt` and ship in
+the APK. Source: https://github.com/opencv/opencv/tree/4.13.0.
+
+The Android test-only `astronaut.png` photograph of Eileen Collins is from NASA,
+via scikit-image v0.18.3. It is public domain, as documented at
+https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.astronaut.
+It is not included in the shipping app. SHA-256:
+`88431cd9653ccd539741b555fb0a46b61558b301d4110412b5bc28b5e3ea6cb5`.
+
+### Bundled subject proposal model
+
+U²-Net/U2NETP by Xuebin Qin et al. (Apache-2.0):
+https://github.com/xuebinqin/U-2-Net. The pinned ONNX export is distributed by
+rembg at https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx.
+SHA-256: `309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8`.
+The file also matches rembg's published MD5
+`8e83ca70e441ab06c318d82300c84806`. Model and conversion/reference notices ship
+in `feature-stickers/src/main/assets/licenses/u2netp.txt`. Inference is local;
+photos are not sent to a service.

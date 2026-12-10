@@ -11,12 +11,17 @@ both apps can be installed and their keyboards selected independently.
 ## Sticker studio
 
 - Import a photo with Android's document picker, or share an image into Palette.
-- Paint a pink inclusion mask over the parts to keep, then run **Auto cutout**.
-  The algorithm processes only the remaining photo; everything outside the mask
-  stays excluded. **Subtract** refines the mask; **Clear mask** removes the guide.
-- Erase unwanted parts before automatic cutout; erased pixels stay excluded.
-  **Restore** explicitly brings photo pixels back inside the current mask.
-- Undo/redo mask strokes, erasing and automatic cutouts, reset the photo, and adjust the white outline.
+- **Mask** paints must-keep foreground; **Erase** paints must-exclude background.
+  Everything unmarked remains available for automatic subject detection. Where
+  marks overlap, your latest stroke wins.
+- Run **Auto cutout**, refine with more mask/erase marks, then **Cutout again**.
+  Each round uses the original photo and persistent labels; it replaces only the
+  automatic result. You can recover a missed subject without resetting.
+- **Subtract** removes keep marks; **Unmark** clears either kind of brush mark so
+  the algorithm can decide those pixels again. **Clear keep** removes all positive
+  marks; **Reset** clears both mark layers and the automatic result.
+- Undo/redo strokes and cutouts, retain all three layers in drafts, and adjust the
+  white outline.
 - Preview and save a transparent 512 × 512 PNG with a name, tags and collection.
 - Browse, search, favorite, share, export or delete saved stickers in the app.
 - Open **Stickers** above the keyboard to search your collection without typing
@@ -30,12 +35,14 @@ Insertion uses Android's rich-content API. The receiving field must advertise
 PNG support; otherwise Palette explains that the sticker can be shared from the
 main app. It does not paste private file paths or silently open a share sheet.
 
-Automatic subject cutout uses Google's ML Kit subject segmentation beta. It needs
-Google Play services and an initial model download; unavailable-model errors leave
-the draft intact and offer manual erase/restore. Manual editing and saved stickers
-work offline. Photos are downsampled to at most 1024 pixels per side for editing;
-animated input currently imports its first frame. There is no soundboard or GIF
-search in this version.
+Cutout uses a bundled lightweight U²-Net subject model followed by OpenCV GrabCut
+refinement with your foreground/background labels. Both run locally without Play
+services, a network connection or a model download. The universal APK is larger
+because it includes the model and native engine for all four supported
+architectures. Photos are downsampled to at most 1024 pixels per side for editing;
+model proposals use 320 pixels and graph-cut work is bounded to 512 pixels before
+mapping results back to the photo. There is no soundboard or GIF search in this
+version.
 
 ## Build
 
