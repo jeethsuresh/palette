@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -48,6 +49,13 @@ class CompositionFlowTest {
                 click(awaitText("Add sticker"))
                 awaitText("Add a sticker")
                 edge(right = true)
+                awaitText("Add a sticker")
+                val search = await(UiSelector().description("Search stickers"))
+                click(search)
+                awaitIme(visible = true)
+                assertTrue(search.setText(blue.name))
+                edge(right = false)
+                awaitIme(visible = false)
                 awaitText("Add a sticker")
                 click(awaitText(blue.name))
 
@@ -138,6 +146,17 @@ class CompositionFlowTest {
     }
 
     private fun awaitText(label: String) = await(UiSelector().textMatches("(?i)${Regex.escape(label)}"))
+
+    private fun awaitIme(visible: Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 8000
+        while (SystemClock.uptimeMillis() < deadline) {
+            val shown = device.executeShellCommand("dumpsys input_method | grep mInputShown")
+                .contains("mInputShown=true")
+            if (shown == visible) return
+            SystemClock.sleep(100)
+        }
+        fail("Expected keyboard visibility to be $visible")
+    }
 
     private fun await(selector: UiSelector): UiObject = device.findObject(selector).also {
         assertTrue("Expected $selector", it.waitForExists(8000))
