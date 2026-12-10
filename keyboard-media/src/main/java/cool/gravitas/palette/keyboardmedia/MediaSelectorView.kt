@@ -27,11 +27,16 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
     private var generation = 0
     private var query = ""
     private var filter = LibraryFilter.ALL
-    private val body = LinearLayout(context).apply { orientation = VERTICAL; visibility = GONE }
+    private val body = LinearLayout(context).apply { orientation = VERTICAL }
+    private val queryRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; visibility = GONE }
+    private var keyboardHeight = 0
+    var available = false
+        private set
+    var editingQuery = false
+        private set
     private val prompt = TextView(context)
     private val results = GridLayout(context).apply { columnCount = 4 }
     private val status = TextView(context)
-    private val toggle = S.button(context, "Stickers", icon = "sparkle") { if (searching) close() else open() }
     private val filterButtons = mutableMapOf<LibraryFilter, Button>()
     var searching = false
         private set
@@ -40,22 +45,25 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
         orientation = VERTICAL
         setBackgroundColor(S.paper)
         setPadding(dp(8), dp(6), dp(8), dp(4))
+        visibility = GONE
         val row = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        toggle.text = "Stickers"
-        toggle.contentDescription = "Open Palette stickers"
-        toggle.background = S.ripple(context, S.lilac, 16)
-        row.addView(toggle, LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
+        row.addView(S.label(context, "Stickers", 18f, bold = true), LayoutParams(0, dp(44), 1f))
+        row.addView(button("Search") { startSearch() }, LayoutParams(dp(80), dp(44)))
         row.addView(button("Manage") {
             context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
                 it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 try { context.startActivity(it) } catch (_: Exception) { message("Open Palette from your app list") }
             }
-        }, LayoutParams(dp(100), dp(48)))
-        addView(row)
-        prompt.setTextColor(S.ink); prompt.textSize = 14f; prompt.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-        prompt.setPadding(dp(12), dp(4), dp(12), dp(4))
+        }, LayoutParams(dp(80), dp(44)).apply { marginStart = dp(4) })
+        body.addView(row)
+        prompt.setTextColor(S.ink); prompt.textSize = 14f
+        prompt.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        prompt.setPadding(dp(8), 0, dp(8), 0)
+        prompt.setSingleLine(); prompt.ellipsize = android.text.TextUtils.TruncateAt.START
         prompt.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        body.addView(prompt)
+        queryRow.addView(prompt, LayoutParams(0, dp(44), 1f))
+        queryRow.addView(button("Done") { finishSearch() }, LayoutParams(dp(76), dp(44)))
+        addView(queryRow, LayoutParams(-1, dp(44)))
         val filters = LinearLayout(context)
         listOf("All" to LibraryFilter.ALL, "Favorites" to LibraryFilter.FAVORITES, "Recent" to LibraryFilter.RECENT).forEach { (title, value) ->
             val filterButton = button(title) { filter = value; refresh() }
@@ -66,8 +74,8 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
         status.textSize = 12f; status.setTextColor(S.muted)
         status.setPadding(dp(12), dp(2), dp(12), dp(2))
         body.addView(status)
-        body.addView(ScrollView(context).apply { addView(results, LayoutParams(-1, -2)) }, LayoutParams(LayoutParams.MATCH_PARENT, dp(152)))
-        addView(body)
+        body.addView(ScrollView(context).apply { addView(results, LayoutParams(-1, -2)) }, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(body, LayoutParams(-1, 0, 1f))
     }
 
     fun attach(service: InputMethodService, onSearchChanged: Runnable) { ime = service; changed = onSearchChanged; refreshForEditor() }
@@ -82,32 +90,59 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
             InputType.TYPE_CLASS_TEXT -> variation in listOf(InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)
             else -> false
         }
-        visibility = if (password || type == InputType.TYPE_NULL || !unlocked()) GONE else VISIBLE
+        available = !password && type != InputType.TYPE_NULL && unlocked()
+        changed.run()
     }
 
     private fun unlocked() = context.getSystemService(UserManager::class.java).isUserUnlocked && !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
+    fun toggle() { if (searching) close() else open() }
+
     private fun open() {
-        if (!unlocked()) return
-        searching = true; query = ""; filter = LibraryFilter.ALL
-        toggle.text = "ABC · Back to keys"; toggle.contentDescription = "Close stickers and return to typing"
-        S.select(toggle, true)
-        body.visibility = VISIBLE
-        changed.run(); refresh()
+        if (!available || !unlocked()) return
+        searching = true; editingQuery = false; query = ""; filter = LibraryFilter.ALL
+        visibility = VISIBLE
+        updateMode(); changed.run(); refresh()
+    }
+
+    fun setKeyboardHeight(height: Int) {
+        if (height > 0 && height != keyboardHeight) { keyboardHeight = height; updateMode() }
+    }
+
+    private fun startSearch() {
+        if (!searching) return
+        editingQuery = true
+        updateMode(); changed.run(); refresh()
+    }
+
+    fun finishSearch() {
+        if (!searching || !editingQuery) return
+        editingQuery = false
+        updateMode(); changed.run(); refresh()
+    }
+
+    private fun updateMode() {
+        queryRow.visibility = if (editingQuery) VISIBLE else GONE
+        body.visibility = if (editingQuery) GONE else VISIBLE
+        layoutParams?.let {
+            val height = if (editingQuery) dp(54) else keyboardHeight.takeIf { h -> h > 0 } ?: dp(240)
+            if (it.height != height) { it.height = height; layoutParams = it }
+        }
     }
 
     fun close() {
         generation++
         val wasOpen = searching
-        searching = false; query = ""
-        toggle.text = "Stickers"; toggle.contentDescription = "Open Palette stickers"
-        toggle.background = S.ripple(context, S.lilac, 16); toggle.setTextColor(S.ink)
-        toggle.compoundDrawablesRelative.filterNotNull().forEach { it.setTint(S.ink) }
-        body.visibility = GONE; results.removeAllViews(); prompt.text = ""; status.text = ""
+        searching = false; editingQuery = false; query = ""
+        visibility = GONE; results.removeAllViews(); prompt.text = ""; status.text = ""
         if (wasOpen) changed.run()
     }
 
-    fun append(text: String) { query = (query + text).take(80); refresh() }
+    fun append(text: String) {
+        if (!searching) return
+        if (!editingQuery) startSearch()
+        query = (query + text).take(80); refresh()
+    }
     fun backspace() { if (query.isNotEmpty()) query = query.substring(0, query.offsetByCodePoints(query.length, -1)); refresh() }
 
     private fun refresh() {
@@ -115,6 +150,7 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
         val ticket = ++generation
         filterButtons.forEach { (value, button) -> S.select(button, value == filter) }
         prompt.text = if (query.isEmpty()) "Search stickers · type below" else "Search stickers: $query"
+        if (editingQuery) return
         val requestedQuery = query; val requestedFilter = filter
         worker.execute {
             try {
@@ -127,7 +163,7 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
                     status.text = when {
                         !supportsImages() -> "This field cannot insert stickers. Share one from Palette instead."
                         entries.isEmpty() -> "No stickers here yet. Create or import one in Palette."
-                        else -> "Tap to insert · hold to favorite"
+                        else -> if (requestedQuery.isEmpty()) "Tap to insert · hold to favorite" else "“$requestedQuery” · tap to insert"
                     }
                     images.forEachIndexed { index, (item, bitmap) ->
                         results.addView(ImageButton(context).apply {

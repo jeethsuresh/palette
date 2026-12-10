@@ -1,3 +1,50 @@
+# Validation record — Palette 0.4.0
+
+Validated December 9, 2026 with the pinned JDK 17, Gradle 8.12, SDK 35 and
+NDK 27.0.12077973, on the task-owned Android 15/API 35 x86_64 emulator.
+
+## Checks run for this update
+
+The required `testDebugUnitTest lintDebug assembleDebug` build and app/media test
+APK assembly pass. All **19 JVM tests**, **11 release-helper tests** and source
+version/changelog validation for **0.4.0 (4)** pass.
+
+All **six relevant Android device tests** pass together:
+
+- The new keyboard flow opens a real editor and taps the left toolbar button.
+  It verifies that the default panel is hidden, the sticker action is left of the
+  existing toolbar, the grid replaces the keys at exactly their measured height,
+  and the toolbar retains its screen position. Actual soft keys type `cat` into
+  local search while the receiving field stays empty. Enter restores results;
+  the keyboard icon restores ordinary keys, which type `ok` into the receiving
+  field. Actual OS left-edge Back and hardware Back dismiss the IME; reopening
+  starts with normal keys. Restarting on a password editor clears the panel and
+  hides its entry point.
+- The studio flow runs two real cutouts, then verifies rotation and OS left Back /
+  right Forward with all draft layers retained and no duplicate save.
+- Four repository tests cover persistence, favorites/recents/deletion,
+  malformed-index preservation, path validation and shared observers.
+
+IME interactions use Android OS touch commands at screen coordinates and wait for
+the IME animation to settle before tapping. The final batch runs at the emulator's
+native 320 × 640 resolution. Earlier diagnostic failures came from the test's tap
+coordinates/timing; no behavioral assertions were removed or relaxed.
+
+Hands-on selection in a separate-UID receiver delivered a **512 × 512 PNG with
+temporary URI permission** from the replacement panel. The closed keyboard and
+open panel were visually reviewed at native 320 × 640. A fresh text-only receiver
+starts with keys, displays the unsupported-insertion message in the panel, and
+receives no image when a sticker is tapped.
+
+The sticker engine and its models are unchanged in 0.4. Its prior actual-algorithm
+and document test results are retained below; those 19 feature tests were not
+rerun for this keyboard-only change. Physical ARM devices, individual messaging
+apps, Android 8–14 devices and the Razr cover display were not tested for 0.4.
+The original Glyph repository, signing identity, feature boundaries and content
+insertion policy are preserved. The app remains fully local and account-free.
+
+---
+
 # Validation record — Palette 0.3.0
 
 Validated December 9, 2026 with JDK 17.0.21, Gradle 8.12, Android SDK 35,

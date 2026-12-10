@@ -370,7 +370,7 @@ class MainActivity : Activity() {
         root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
         content.addView(S.eyebrow(this, "GOOD STUFF. WITH YOU EVERYWHERE."))
         content.addView(S.label(this, "Your keyboard,\nwith personality.", 32f, bold = true))
-        content.addView(text("Palette Keyboard is an independent copy of Glyph Keyboard, with your sticker selector above the keys. Enable it below, then choose it as your input method.", 16f))
+        content.addView(text("Palette Keyboard is an independent copy of Glyph Keyboard, with stickers a tap away in the toolbar. Enable it below, then choose it as your input method.", 16f))
         content.addView(button("1 · Enable Palette Keyboard", true) { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }, full(56))
         content.addView(button("2 · Choose keyboard") { getSystemService(InputMethodManager::class.java).showInputMethodPicker() }, full(56))
         content.addView(button("Keyboard preferences") { startActivity(Intent().setClassName(packageName, "helium314.keyboard.settings.SettingsActivity")) }, full(56))
@@ -380,7 +380,7 @@ class MainActivity : Activity() {
             setTextColor(S.ink); setHintTextColor(S.muted); background = S.shape(this@MainActivity, Color.WHITE, 18, S.line); setPadding(dp(16), dp(12), dp(16), dp(12))
         }, full(64))
         content.addView(received, full(120))
-        content.addView(text("Tap Stickers above the keys. While the selector is open, typing searches your library. Close it with ABC to type in the app again.\n\nThis test field accepts PNG stickers and never sends anything. Other apps decide whether their own fields accept images.\n\nPhoto editing stays in Palette. Saved PNGs are local. Automatic cutout and your saved library work offline. Photos stay on your device.", 14f))
+        content.addView(text("Tap the sticker icon at the left of the keyboard toolbar to replace the keys with your collection. Search opens local search typing; Done returns to results. Tap the keyboard icon to return to normal typing.\n\nThis test field accepts PNG stickers and never sends anything. Other apps decide whether their own fields accept images.\n\nPhoto editing stays in Palette. Saved PNGs are local. Automatic cutout and your saved library work offline. Photos stay on your device.", 14f))
     }
 
     @Deprecated("Activity result API")

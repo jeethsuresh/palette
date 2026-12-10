@@ -872,17 +872,28 @@ public class LatinIME extends InputMethodService implements
         if (mStillEmojiSearch != null) mStillEmojiSearch.stop();
         if (mPaletteMedia != null) mPaletteMedia.close();
         super.setInputView(view);
-        mPaletteMedia = view.findViewById(R.id.palette_media);
-        if (mPaletteMedia != null) mPaletteMedia.attach(this, () -> {
-            if (mPaletteMedia.getSearching()) {
-                if (mStillEmojiSearch != null) mStillEmojiSearch.stop();
-                mKeyboardSwitcher.resetKeyboardStateToAlphabet(getCurrentAutoCapsState(), getCurrentRecapitalizeState());
-            }
-            updatePaletteSearchLayout();
-        });
+        mInputView = view;
+        mPaletteOwnsKeyboard = false;
+        mPaletteToggle = view.findViewById(R.id.palette_stickers_toggle);
         mStillEmojiSearch = view.findViewById(R.id.still_emoji_search);
         if (mStillEmojiSearch != null) mStillEmojiSearch.attach(this);
-        mInputView = view;
+        mPaletteMedia = view.findViewById(R.id.palette_media);
+        if (mPaletteToggle != null) {
+            final helium314.keyboard.latin.common.Colors colors = mSettings.getCurrent().mColors;
+            colors.setBackground(mPaletteToggle, helium314.keyboard.latin.common.ColorType.STRIP_BACKGROUND);
+            colors.setColor(mPaletteToggle, helium314.keyboard.latin.common.ColorType.TOOL_BAR_KEY);
+            mPaletteToggle.setOnClickListener(button -> {
+                if (mPaletteMedia == null) return;
+                AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(Constants.NOT_A_CODE, button);
+                if (!mPaletteMedia.getSearching()) {
+                    if (mStillEmojiSearch != null) mStillEmojiSearch.stop();
+                    if (mSuggestionStripView != null) mSuggestionStripView.dismissMoreSuggestionsPanel();
+                    mKeyboardSwitcher.resetKeyboardStateToAlphabet(getCurrentAutoCapsState(), getCurrentRecapitalizeState());
+                }
+                mPaletteMedia.toggle();
+            });
+        }
+        if (mPaletteMedia != null) mPaletteMedia.attach(this, this::updatePaletteSearchLayout);
         mAuthenticationSuggestions.attach(view);
         mInsetsUpdater = ViewOutlineProviderUtilsKt.setInsetsOutlineProvider(view);
         updateSoftInputWindowLayoutParameters();
@@ -895,8 +906,10 @@ public class LatinIME extends InputMethodService implements
 
     private helium314.keyboard.latin.still.StillEmojiSearchView mStillEmojiSearch;
     private cool.gravitas.palette.keyboardmedia.MediaSelectorView mPaletteMedia;
-    private int mPalettePreviousStripVisibility = View.VISIBLE;
-    private boolean mPaletteHidStrip;
+    private android.widget.ImageButton mPaletteToggle;
+    private int mPalettePreviousWrapperVisibility = View.VISIBLE;
+    private boolean mPaletteOwnsKeyboard;
+    private int mPaletteKeyboardHeight;
 
     public boolean isLocalSearchActive() {
         return isStillEmojiSearching() || (mPaletteMedia != null && mPaletteMedia.getSearching());
@@ -905,14 +918,27 @@ public class LatinIME extends InputMethodService implements
     private void updatePaletteSearchLayout() {
         if (mPaletteMedia == null) return;
         final boolean searching = mPaletteMedia.getSearching();
-        if (mKeyboardSwitcher.getStripContainer() != null && !isStillEmojiSearching()) {
+        if (mPaletteToggle != null) {
+            mPaletteToggle.setVisibility(mPaletteMedia.getAvailable() ? View.VISIBLE : View.GONE);
+            mPaletteToggle.setImageResource(searching ? R.drawable.ic_palette_keys : R.drawable.ic_palette_stickers);
+            mPaletteToggle.setContentDescription(getString(searching ? R.string.palette_close_stickers : R.string.palette_open_stickers));
+            mPaletteToggle.setActivated(searching);
+            mSettings.getCurrent().mColors.setColor(mPaletteToggle, helium314.keyboard.latin.common.ColorType.TOOL_BAR_KEY);
+        }
+        final View wrapper = mKeyboardSwitcher.getWrapperView();
+        if (wrapper != null) {
             if (searching) {
-                if (!mPaletteHidStrip) mPalettePreviousStripVisibility = mKeyboardSwitcher.getStripContainer().getVisibility();
-                mPaletteHidStrip = true;
-                mKeyboardSwitcher.getStripContainer().setVisibility(View.GONE);
-            } else if (mPaletteHidStrip) {
-                mKeyboardSwitcher.getStripContainer().setVisibility(mPalettePreviousStripVisibility);
-                mPaletteHidStrip = false;
+                if (!mPaletteOwnsKeyboard) {
+                    mPalettePreviousWrapperVisibility = wrapper.getVisibility();
+                    mPaletteKeyboardHeight = wrapper.getHeight();
+                    mPaletteOwnsKeyboard = true;
+                    if (mKeyboardSwitcher.getMainKeyboardView() != null) mKeyboardSwitcher.getMainKeyboardView().closing();
+                }
+                mPaletteMedia.setKeyboardHeight(mPaletteKeyboardHeight);
+                wrapper.setVisibility(mPaletteMedia.getEditingQuery() ? mPalettePreviousWrapperVisibility : View.GONE);
+            } else if (mPaletteOwnsKeyboard) {
+                wrapper.setVisibility(mPalettePreviousWrapperVisibility);
+                mPaletteOwnsKeyboard = false;
             }
         }
         if (mKeyboardSwitcher.getMainKeyboardView() != null) {
@@ -932,6 +958,7 @@ public class LatinIME extends InputMethodService implements
     public boolean handleStillEmojiCode(final int code) {
         if (mPaletteMedia != null && mPaletteMedia.getSearching()) {
             if (code == KeyCode.DELETE) mPaletteMedia.backspace();
+            else if (code == 10) mPaletteMedia.finishSearch();
             else if (code == KeyCode.EMOJI) { mPaletteMedia.close(); return false; }
             else if (code == KeyCode.SHIFT || code == KeyCode.SYMBOL_ALPHA || code == KeyCode.ALPHA || code == KeyCode.SYMBOL) return false;
             else if (code > 0 && code != 10 && Character.isValidCodePoint(code)) mPaletteMedia.append(new String(Character.toChars(code)));
@@ -1362,7 +1389,8 @@ public class LatinIME extends InputMethodService implements
         if (mInputView == null) {
             return;
         }
-        final View visibleKeyboardView = mKeyboardSwitcher.getWrapperView();
+        final boolean paletteGrid = mPaletteMedia != null && mPaletteMedia.getSearching() && !mPaletteMedia.getEditingQuery();
+        final View visibleKeyboardView = paletteGrid ? mPaletteMedia : mKeyboardSwitcher.getWrapperView();
         if (visibleKeyboardView == null) {
             return;
         }
@@ -1377,7 +1405,7 @@ public class LatinIME extends InputMethodService implements
         }
         final int stripHeight = mKeyboardSwitcher.isShowingStripContainer() ? mKeyboardSwitcher.getStripContainer().getHeight() : 0;
         final int searchHeight = (isStillEmojiSearching() ? mStillEmojiSearch.getHeight() : 0)
-                + (mPaletteMedia != null && mPaletteMedia.getVisibility() == View.VISIBLE ? mPaletteMedia.getHeight() : 0);
+                + (!paletteGrid && mPaletteMedia != null && mPaletteMedia.getVisibility() == View.VISIBLE ? mPaletteMedia.getHeight() : 0);
         final int visibleTopY = inputHeight - visibleKeyboardView.getHeight() - stripHeight - searchHeight
                 - mAuthenticationSuggestions.visibleHeight();
 

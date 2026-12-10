@@ -24,9 +24,12 @@ both apps can be installed and their keyboards selected independently.
   white outline.
 - Preview and save a transparent 512 × 512 PNG with a name, tags and collection.
 - Browse, search, favorite, share, export or delete saved stickers in the app.
-- Open **Stickers** above the keyboard to search your collection without typing
-  search terms into the receiving app. Tap a sticker to insert it; hold to favorite.
-  **ABC** closes the selector and returns to ordinary typing.
+- The keyboard starts with ordinary keys and no extra Stickers/Manage bar. Tap
+  the sticker icon at the far left of its toolbar to replace the keys with your
+  collection at the same height. Tap the keyboard icon to return to typing.
+- **Search** opens local search typing; **Done** or Enter returns to the sticker
+  results. Search text never enters the receiving app. Tap a sticker to insert it;
+  hold to favorite. **Manage** opens the main app from inside the sticker panel.
 - Try text and sticker insertion under **Palette Keyboard · set up & try**.
 - Preserve Glyph's typing, swipe decoder, spelling, emoji and keyboard preferences.
   Its existing toolbar and suggestion hold behavior is preserved; sticker selection uses a tap.

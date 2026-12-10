@@ -19,17 +19,18 @@
         android:orientation="vertical"
         android:visibility="gone" />
 
-    <cool.gravitas.palette.keyboardmedia.MediaSelectorView
-        android:id="@+id/palette_media"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content" />
-
     <include
         android:id="@+id/strip_container"
         layout="@layout/strip_container" />
 
     <helium314.keyboard.latin.still.StillEmojiSearchView
         android:id="@+id/still_emoji_search"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:visibility="gone" />
+
+    <cool.gravitas.palette.keyboardmedia.MediaSelectorView
+        android:id="@+id/palette_media"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:visibility="gone" />
