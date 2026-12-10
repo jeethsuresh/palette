@@ -68,7 +68,7 @@ mapping results back to the photo. GIF search is not included in this version.
 Audio editing runs in `feature-sounds`; a small shared `media-playback` module
 owns previews. Saved clips are local PCM16 WAV files. The keyboard does not import
 or decode source audio. Android 15 can require a short media-playback foreground
-service for keyboard preview audio focus; its temporary notification has a Stop
+service for keyboard preview audio focus; its temporary notification, when shown by Android, has a Stop
 button and disappears when the preview ends. There is no microphone recording or
 network upload. GIF discovery remains a future feature module.
 
@@ -86,7 +86,7 @@ adb shell am start -n cool.gravitas.palette/.MainActivity
 On an Android 14+ emulator/device:
 
 ```sh
-./gradlew :app:connectedDebugAndroidTest :feature-stickers:connectedDebugAndroidTest :media-core:connectedDebugAndroidTest
+./gradlew :app:connectedDebugAndroidTest :feature-stickers:connectedDebugAndroidTest :feature-sounds:connectedDebugAndroidTest :media-core:connectedDebugAndroidTest
 ```
 
 Install the signed release from [Bazaar](https://apps.gravitas.cool/apps/palette)

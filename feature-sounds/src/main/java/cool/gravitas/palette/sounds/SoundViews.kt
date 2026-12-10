@@ -35,11 +35,13 @@ class SoundLibraryView(context: Context, items: List<MediaItem>, state: SoundBro
     private val player: ClipPlayer, file: (MediaItem) -> File, onImport: () -> Unit, onOpen: (MediaItem) -> Unit,
 ) : ScrollView(context) {
     private val previews = mutableMapOf<String, Button>()
+    private val itemsById = items.associate { it.id to it.name }
     init {
         val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }; addView(content)
         content.addView(S.eyebrow(context, "YOUR POCKET SOUNDBOARD"))
         content.addView(S.label(context, "Little clips.\nLoud personality.", 30f, bold = true))
-        content.addView(S.label(context, "${items.count { it.featureId == PaletteFeatures.sounds.id }} sounds · a mood for every moment", 13f, S.muted))
+        val count = items.count { it.featureId == PaletteFeatures.sounds.id }
+        content.addView(S.label(context, "$count ${if (count == 1) "sound" else "sounds"} · a mood for every moment", 13f, S.muted))
         content.addView(S.button(context, "Import a sound", true, "add", onImport), context.full(56))
         content.addView(S.label(context, "Import up to 60 seconds. Keep a clip up to 30 seconds. MP3, M4A, OGG, WAV and FLAC use your device’s audio support.", 13f, S.muted))
         val grid = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -72,7 +74,12 @@ class SoundLibraryView(context: Context, items: List<MediaItem>, state: SoundBro
         content.addView(context.field("Search sounds, tags or collections", state.query, true) { state.query = it; refresh() }, context.full(52))
         content.addView(grid); refresh()
     }
-    private fun refreshPlayback() { previews.forEach { (id, button) -> button.text = if (player.activeKey == id) "Stop" else "Play" } }
+    private fun refreshPlayback() { previews.forEach { (id, button) ->
+        val active = player.activeKey == id
+        button.text = if (active) "Stop" else "Play"
+        button.isActivated = active && player.isPlaying
+        button.contentDescription = "${if (active) "Stop" else "Play"} sound ${itemsById[id].orEmpty()}"
+    } }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); player.onChanged = ::refreshPlayback; refreshPlayback() }
     override fun onDetachedFromWindow() { player.onChanged = {}; super.onDetachedFromWindow() }
 }
@@ -155,7 +162,7 @@ class SoundDetailView(context: Context, private val item: MediaItem, details: So
         content.addView(S.button(context, "Delete sound", icon = "trash", action = onDelete).apply { isEnabled = !busy }, context.full(52))
         content.addView(S.label(context, "Play here or in your keyboard. Insert attaches the audio only in fields that accept WAV sounds; Share works from the main app.", 13f, S.muted))
     }
-    private fun refreshPlayback() { preview.text = if (player.activeKey == item.id) "Stop sound" else "Play sound"; preview.isActivated = player.activeKey == item.id && player.isPlaying }
+    private fun refreshPlayback() { preview.text = if (player.activeKey == item.id) "Stop sound" else "Play sound"; preview.isActivated = player.activeKey == item.id && player.isPlaying; preview.contentDescription = "${if (player.activeKey == item.id) "Stop" else "Play"} sound ${item.name}" }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); player.onChanged = ::refreshPlayback; refreshPlayback() }
     override fun onDetachedFromWindow() { player.onChanged = {}; super.onDetachedFromWindow() }
 }

@@ -129,11 +129,21 @@ class SoundboardTest {
         val ime="cool.gravitas.palette/helium314.keyboard.latin.LatinIME"
         val oldIme=device.executeShellCommand("settings get secure default_input_method").trim()
         val oldHardware=device.executeShellCommand("settings get secure show_ime_with_hard_keyboard").trim()
-        val repo=MediaRepository(context);val item=repo.save(PaletteFeatures.sounds,"audio/wav",soundTone(20).wav(),"Air horn test",listOf("horn"),"Tests",20000)
+        val repo=MediaRepository(context)
+        val soundName="Air horn test ${java.util.UUID.randomUUID().toString().take(6)}"
+        val item=repo.save(PaletteFeatures.sounds,"audio/wav",soundTone(20).wav(),soundName,listOf("horn"),"Tests",20000)
+        val bitmap=android.graphics.Bitmap.createBitmap(8,8,android.graphics.Bitmap.Config.ARGB_8888).apply{eraseColor(android.graphics.Color.MAGENTA)}
+        val png=java.io.ByteArrayOutputStream().use{bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it);it.toByteArray()};bitmap.recycle()
+        val sticker=repo.save(PaletteFeatures.stickers,"image/png",png,"Soundboard grid fixture",emptyList(),"Tests")
         fun root():View=KeyboardSwitcher.getInstance().wrapperView.rootView
         fun panel():MediaSelectorView=root().findViewById(KeyboardR.id.palette_media)
         fun toggle():View=root().findViewById(KeyboardR.id.palette_stickers_toggle)
-        fun tap(find:()->View){instrumentation.runOnMainSync{val view=find();view.requestRectangleOnScreen(Rect(0,0,view.width,view.height),true)};device.waitForIdle();var x=0;var y=0;instrumentation.runOnMainSync{val view=find();assertTrue("Invisible ${view.contentDescription} / ${(view as? TextView)?.text}",view.getGlobalVisibleRect(Rect()));val p=IntArray(2);view.getLocationOnScreen(p);x=p[0]+view.width/2;y=p[1]+view.height/2};device.executeShellCommand("input tap $x $y")}
+        fun receiverEditorReady():Boolean {
+            val field=KeyboardSwitcher::class.java.getDeclaredField("mLatinIME").apply{isAccessible=true}
+            val service=field.get(KeyboardSwitcher.getInstance()) as android.inputmethodservice.InputMethodService
+            return service.currentInputEditorInfo?.packageName=="cool.gravitas.palette.test" && service.isInputViewShown && toggle().isShown
+        }
+        fun tap(find:()->View){instrumentation.runOnMainSync{val view=find();view.requestRectangleOnScreen(Rect(0,0,view.width,view.height),true)};device.waitForIdle();var x=0;var y=0;instrumentation.runOnMainSync{val view=find();assertTrue("Invisible ${view.contentDescription} / ${(view as? TextView)?.text}",view.getGlobalVisibleRect(Rect()));val p=IntArray(2);view.getLocationOnScreen(p);x=p[0]+view.width/2;y=p[1]+view.height/2;println("Tap ${view.contentDescription} / ${(view as? TextView)?.text} at $x,$y")};device.executeShellCommand("input tap $x $y")}
         fun child(name:String)=requireNotNull(findSoundView(root(),name))
         fun receiver(extra:String=""){device.executeShellCommand("am start -f 0x10008000 -n cool.gravitas.palette.test/cool.gravitas.palette.testing.AudioReceiverActivity $extra")}
         try {
@@ -141,39 +151,50 @@ class SoundboardTest {
             device.executeShellCommand("ime enable $ime");device.executeShellCommand("ime set $ime");device.executeShellCommand("settings put secure show_ime_with_hard_keyboard 1")
             assertNotEquals(context.applicationInfo.uid,context.packageManager.getApplicationInfo("cool.gravitas.palette.test",0).uid)
             receiver()
-            waitFor("Keyboard did not open"){mainReady{toggle().isShown}}
-            tap{toggle()};tap{child("Sounds")}
-            waitFor("Sounds not loaded"){mainReady{child("Play sound Air horn test").isShown}}
-            tap{child("Play sound Air horn test")}
-            waitFor("IME native audio did not start"){mainReady{child("Stop sound Air horn test").isActivated}}
+            assertTrue(device.findObject(UiSelector().description("Audio receiver text")).waitForExists(5000))
+            device.findObject(UiSelector().description("Audio receiver text")).click()
+            waitFor("Keyboard did not open for the receiver"){mainReady{receiverEditorReady()}}
+            tap{toggle()}
+            waitFor("Media panel did not open"){mainReady{panel().searching && child("Sounds").isShown}}
+            waitFor("Sticker grid did not load before switching"){mainReady{child("Soundboard grid fixture").isShown}}
+            device.waitForIdle()
+            tap{child("Sounds")}
+            waitFor("Sounds not loaded"){mainReady{child("Play sound $soundName").isShown}}
+            tap{child("Play sound $soundName")}
+            waitFor("IME native audio did not start"){mainReady{child("Stop sound $soundName").isActivated}}
             assertTrue(device.findObject(UiSelector().text("No audio received")).exists())
             assertEquals("",device.findObject(UiSelector().description("Audio receiver text")).text.let{if(it=="Receiver text")""else it})
-            device.findObject(UiSelector().text("Take audio focus")).click()
-            waitFor("Focus loss must stop the preview without closing the panel"){mainReady{panel().searching && child("Play sound Air horn test").isShown && !child("Play sound Air horn test").isActivated}}
-            device.findObject(UiSelector().text("Release audio focus")).click()
-            instrumentation.runOnMainSync{assertFalse(child("Play sound Air horn test").isActivated)}
-            tap{child("Play sound Air horn test")}
-            waitFor("Explicit replay did not start"){mainReady{child("Stop sound Air horn test").isActivated}}
-            tap{child("Stop sound Air horn test")}
-            tap{child("Insert sound Air horn test")}
+            device.findObject(UiSelector().textMatches("(?i)Take audio focus")).click()
+            waitFor("Focus loss must stop the preview without closing the panel"){mainReady{panel().searching && child("Play sound $soundName").isShown && !child("Play sound $soundName").isActivated}}
+            device.findObject(UiSelector().textMatches("(?i)Release audio focus")).click()
+            instrumentation.runOnMainSync{assertFalse(child("Play sound $soundName").isActivated)}
+            tap{child("Play sound $soundName")}
+            waitFor("Explicit replay did not start"){mainReady{child("Stop sound $soundName").isActivated}}
+            tap{child("Stop sound $soundName")}
+            tap{child("Insert sound $soundName")}
             assertTrue(device.findObject(UiSelector().text("Audio received 20000 ms with URI permission")).waitForExists(5000))
+            tap{child("Stickers")}
+            waitFor("Returning to the sticker grid failed"){mainReady{child("Soundboard grid fixture").isShown}}
+            device.waitForIdle()
+            tap{child("Sounds")}
+            waitFor("Returning to sounds failed"){mainReady{child("Play sound $soundName").isShown}}
             receiver("--ez plain true")
             waitFor("New editor did not reset panel"){mainReady{toggle().isShown&&!panel().searching}}
-            tap{toggle()};tap{child("Sounds")}
-            waitFor("Unsupported field did not show sound list"){mainReady{child("Play sound Air horn test").isShown}}
-            instrumentation.runOnMainSync{assertFalse(child("Insert sound Air horn test").isEnabled)}
-            tap{child("Play sound Air horn test")}
-            waitFor("Local preview must work without audio attachment support"){mainReady{child("Stop sound Air horn test").isActivated}}
+            tap{toggle()};waitFor("Media panel did not reopen"){mainReady{panel().searching}};tap{child("Sounds")}
+            waitFor("Unsupported field did not show sound list"){mainReady{child("Play sound $soundName").isShown}}
+            instrumentation.runOnMainSync{assertFalse(child("Insert sound $soundName").isEnabled)}
+            tap{child("Play sound $soundName")}
+            waitFor("Local preview must work without audio attachment support"){mainReady{child("Stop sound $soundName").isActivated}}
             tap{toggle()};waitFor("Closing panel did not stop preview"){mainReady{!panel().searching}}
             assertTrue(device.findObject(UiSelector().text("No audio received")).exists())
             tap{toggle()}
-            waitFor("Reopened panel must not replay audio"){mainReady{child("Play sound Air horn test").isShown && !child("Play sound Air horn test").isActivated}}
+            waitFor("Reopened panel must not replay audio"){mainReady{child("Play sound $soundName").isShown && !child("Play sound $soundName").isActivated}}
             tap{toggle()}
             waitFor("Preview foreground service must end after closing"){!device.executeShellCommand("dumpsys activity services cool.gravitas.palette").contains("PreviewGuardService")}
             receiver("--ez password true")
             waitFor("Password field must hide media"){mainReady{!toggle().isShown&&!panel().searching}}
         }finally{
-            device.executeShellCommand("input keyevent 4");repo.delete(item.id)
+            device.executeShellCommand("input keyevent 4");repo.delete(item.id);repo.delete(sticker.id)
             if(oldIme.isNotBlank()&&oldIme!="null")device.executeShellCommand("ime set $oldIme")
             if(oldHardware=="null")device.executeShellCommand("settings delete secure show_ime_with_hard_keyboard")else device.executeShellCommand("settings put secure show_ime_with_hard_keyboard $oldHardware")
         }

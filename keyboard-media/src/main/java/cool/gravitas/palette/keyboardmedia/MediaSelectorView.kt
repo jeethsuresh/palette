@@ -165,6 +165,8 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
         val ticket = ++generation
         filterButtons.forEach { (value, button) -> S.select(button, value == filter) }
         featureButtons.forEach { (id, button) -> S.select(button, id == feature.id) }
+        // Remove resolved grid spans before switching between the sticker and sound layouts.
+        results.removeAllViews(); playButtons.clear()
         results.columnCount = if (feature.id == "sounds") 1 else 4
         prompt.text = if (query.isEmpty()) "Search ${feature.title.lowercase()} · type below" else "Search ${feature.title.lowercase()}: $query"
         if (editingQuery) return
