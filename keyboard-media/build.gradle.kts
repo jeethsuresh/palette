@@ -10,6 +10,7 @@ android {
 dependencies {
     implementation(project(":studio-ui"))
     implementation(project(":media-core"))
+    implementation(project(":media-playback"))
     implementation("androidx.core:core-ktx:1.16.0")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.6.2")

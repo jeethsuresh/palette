@@ -20,15 +20,17 @@ class MediaRepository(context: Context) {
     fun list(): List<MediaItem> = synchronized(lock) { read() }
     fun find(id: String): MediaItem? = list().find { it.id == id }
 
-    fun save(feature: PaletteFeature, mimeType: String, bytes: ByteArray, name: String, tags: List<String>, collection: String): MediaItem = synchronized(lock) {
+    fun save(feature: PaletteFeature, mimeType: String, bytes: ByteArray, name: String, tags: List<String>, collection: String, durationMs: Long = 0): MediaItem = synchronized(lock) {
         require(bytes.size in 1..8_000_000)
+        require(durationMs in 0..30_000)
+        if (feature.id == PaletteFeatures.sounds.id) require(durationMs >= 50) { "Sounds need a duration between 0.05 and 30 seconds" }
         val extension = requireNotNull(feature.formats[mimeType]) { "Unsupported media format" }
         require(validExtension.matches(extension))
         val items = read()
         val item = MediaItem(UUID.randomUUID().toString(), feature.id,
-            name.trim().take(80).ifEmpty { "Untitled sticker" }, tags.map { it.trim().take(40) }.filter { it.isNotEmpty() }.distinct().take(20),
-            collection.trim().take(60).ifEmpty { "My stickers" }, mimeType, System.currentTimeMillis(), extension = extension)
-        check(media.isDirectory || media.mkdirs()) { "Could not create sticker storage" }
+            cleanName(name, feature.id), cleanTags(tags),
+            cleanCollection(collection, feature.id), mimeType, System.currentTimeMillis(), extension = extension, durationMs = durationMs)
+        check(media.isDirectory || media.mkdirs()) { "Could not create media storage" }
         val target = file(item)
         val atomic = AtomicFile(target)
         val stream = atomic.startWrite()
@@ -37,6 +39,10 @@ class MediaRepository(context: Context) {
         try { write(items + item) }
         catch (error: Exception) { target.delete(); throw error }
         item
+    }
+
+    fun updateDetails(id: String, name: String, tags: List<String>, collection: String) = update(id) {
+        it.copy(name = cleanName(name, it.featureId), tags = cleanTags(tags), collection = cleanCollection(collection, it.featureId))
     }
 
     fun toggleFavorite(id: String) = update(id) { it.copy(favorite = !it.favorite) }
@@ -59,7 +65,7 @@ class MediaRepository(context: Context) {
 
     private fun update(id: String, transform: (MediaItem) -> MediaItem) = synchronized(lock) {
         val items = read()
-        require(items.any { it.id == id }) { "This sticker was removed" }
+        require(items.any { it.id == id }) { "This item was removed" }
         write(items.map { if (it.id == id) transform(it) else it })
     }
 
@@ -74,7 +80,7 @@ class MediaRepository(context: Context) {
             MediaItem(value.getString("id").also { check(validId.matches(it)) }, value.getString("feature"),
                 value.getString("name"), (0 until tags.length()).map { tags.getString(it) },
                 value.getString("collection"), value.getString("mime"), value.getLong("created"),
-                value.optBoolean("favorite"), value.optLong("used"), value.optString("extension", "png").also { check(validExtension.matches(it)) })
+                value.optBoolean("favorite"), value.optLong("used"), value.optString("extension", "png").also { check(validExtension.matches(it)) }, value.optLong("duration").also { check(it in 0..30_000) })
         }
     }
 
@@ -83,7 +89,7 @@ class MediaRepository(context: Context) {
         val array = JSONArray()
         items.forEach { item -> array.put(JSONObject().put("id", item.id).put("feature", item.featureId)
             .put("name", item.name).put("tags", JSONArray(item.tags)).put("collection", item.collection)
-            .put("mime", item.mimeType).put("created", item.createdAt).put("favorite", item.favorite).put("used", item.lastUsedAt).put("extension", item.extension)) }
+            .put("mime", item.mimeType).put("created", item.createdAt).put("favorite", item.favorite).put("used", item.lastUsedAt).put("extension", item.extension).put("duration", item.durationMs)) }
         val stream = index.startWrite()
         try {
             stream.write(JSONObject().put("version", 1).put("items", array).toString().toByteArray())
@@ -95,6 +101,9 @@ class MediaRepository(context: Context) {
     fun interface Observer { fun onChanged() }
 
     companion object {
+        private fun cleanName(name: String, feature: String) = name.trim().take(80).ifEmpty { if (feature == "sounds") "Untitled sound" else "Untitled sticker" }
+        private fun cleanTags(tags: List<String>) = tags.map { it.trim().take(40) }.filter { it.isNotEmpty() }.distinct().take(20)
+        private fun cleanCollection(value: String, feature: String) = value.trim().take(60).ifEmpty { if (feature == "sounds") "My sounds" else "My stickers" }
         private val lock = Any()
         private val observers = LinkedHashSet<Observer>()
         fun addObserver(observer: Observer) = synchronized(lock) { observers.add(observer); Unit }

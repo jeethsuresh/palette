@@ -5,7 +5,9 @@
 | `app` | Main app shell, safe destination navigation, setup, library/detail screens and Android import/share/export flows | Core, stickers, keyboard, Studio UI |
 | `media-core` | Feature descriptors, opaque assets, metadata, local atomic repository, search/favorites/recents, MIME policy and scoped URI provider | AndroidX Core |
 | `feature-stickers` | Bounded photo import, independent keep/erase/automatic masks, draft files, cutout canvas, editor controls, local subject segmentation, PNG rendering | Core, Studio UI, ExifInterface, OpenCV DNN/GrabCut |
-| `keyboard-media` | Saved-media selector, asynchronous thumbnails, local search, image insertion and failure feedback | Core, Studio UI, AndroidX Core |
+| `feature-sounds` | Bounded audio import/decoding, waveform, frame-aligned trim, sound editor and management views | Core, playback, Studio UI, Android media APIs |
+| `media-playback` | Foreground, explicitly requested clip previews, focus/lifecycle handling and API 35 focus lease | Android platform only |
+| `keyboard-media` | Saved-media selector, asynchronous thumbnails, local search, sound previews, MIME-negotiated insertion and feedback | Core, playback, Studio UI, AndroidX Core |
 | `keyboard` | Vendored Glyph/HeliBoard typing engine and a small selector host/lifecycle adapter | Keyboard media |
 | `studio-ui` | Shared colors, typography, vector icons, button feedback and decorative artwork | Android platform only |
 
@@ -46,16 +48,42 @@ while the panel is open. New editors, IME dismissal and view recreation close it
 and clear the query; password/null-input/locked fields cannot open it. These are
 IME view modes, not main-app destinations or actions replayed by Forward.
 
-## Adding sounds next
+## Soundboard
 
-Create `feature-sounds` for import/trim/name/collection management in the main app.
-Add its descriptor to the installed-feature registry (`PaletteFeatures`) with MIME
-types and safe file extensions. The repository's `save(feature, mimeType, bytes,
-...)` stores opaque assets and needs no schema change for a new feature. Add an
-app destination and a keyboard panel for sound selection/preview. Keep playback
-and attachment delivery as explicit actions: browsing or Forward must never play
-or send a clip. Do not treat arbitrary audio attachment support as guaranteed by
-the keyboard host; negotiate MIME types and keep share/export available.
+`feature-sounds` owns source-file decoding and trimming. A document/share URI is
+copied to app-private temporary storage with a 32 MB bound; the platform extractor
+and codec decode at most 60 seconds of mono/stereo 8–48 kHz audio. The source is
+stored as canonical PCM16 WAV in the draft cache. Trimming copies complete PCM
+frames into a new WAV, preserving the original draft source. Saved clips are
+0.05–30 seconds and fit the repository’s existing 8 MB asset limit. Codec work is
+bounded and off the UI thread; temporary files and native codec resources close
+on failure as well as success. No external audio-processing dependency is added.
+
+`MediaItem.durationMs` is optional in the unchanged version-1 index, with zero for
+legacy sticker entries. Metadata updates preserve asset IDs, bytes, favorites and
+recency. Feature descriptors choose MIME type/extension and per-feature search;
+`PaletteMediaProvider` keeps URI MIME metadata consistent with the declared
+attachment MIME. Sounds use `audio/wav`; images retain `image/png`.
+
+`media-playback` is shared by the main app and selector, with no editor dependency.
+A preview is an explicit, cancellable action, at most 30 seconds. It stops on
+navigation, closing/searching/switching the panel, editor changes, screen-off and
+focus loss. Preparation/seek and focus callbacks use generation guards; no state
+restoration starts playback. On API 35, an IME can need a short-lived media-playback
+foreground lease to acquire focus while another app is on top. It starts only
+following Play, has a Stop notification, is not sticky, and ends when preview
+ownership is released. No microphone permission or background playback mode exists.
+See [Android audio focus](https://developer.android.com/media/optimize/audio-focus)
+and the [current-IME foreground-service exemption](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start).
+
+The main app owns sound library/editor/detail destinations in its bounded history.
+Draft source and trim/name/tag/collection state survive recreation; invalid saved
+or discarded drafts are never revisited. Back/Forward restores browsing/editing,
+never import/save/play/share/delete. Editing metadata requires Save; trim-copy is
+also explicit. The selector uses only saved sounds, with separate Play and Insert
+controls. Insertion requires compatible advertised MIME types; unsupported fields
+can preview and receive a Share hint. Password/null-input/locked-field restrictions
+cover both features. Recents update after actual playback or accepted insertion.
 
 ## Adding GIFs later
 
@@ -63,8 +91,7 @@ Create a separate GIF feature/provider module, with its own remote search client
 credentials, download policy, attribution and caches. Keep online work outside the
 IME process lifecycle. Save selected results through the core repository with an
 `image/gif` format, and provide GIF-specific previews in its selector panel. The
-current PNG selector is the first implementation; it is not a GIF decoder or a
-placeholder soundboard. Feature-specific UI must be supplied for each new kind.
+current selector renders PNG and WAV assets; it is not a GIF decoder. Feature-specific UI must be supplied for each new kind.
 
 ## Storage and privacy
 
@@ -81,7 +108,7 @@ directory. Rich insertion and explicit sharing grant access to one content URI.
 Neither drafts nor other app-private files are within the provider paths. The
 selector does not open in password/null-input fields or while the device is locked;
 editor changes clear selector query/results. Recents update only after accepted
-insertion. All current data is local and account-free; future account features
+insertion or an actual, explicit sound preview. All current data is local and account-free; future account features
 must clear navigation on account/server changes as specified in the shared contract.
 
 Drafts have three independent byte-mask layers: must-keep, must-exclude and an
@@ -109,6 +136,6 @@ and a replaceable local segmentation adapter. Version 0.3 bundles a lightweight
 ONNX subject model and native guided refinement. Room remains a possible future
 storage implementation.
 Native WhatsApp packs, app-specific sticker export, separate saved subject instances,
-extra effects, GIF discovery, audio editing/playback, and launcher shortcuts are
-follow-up features. The current scope is static sticker creation, organization,
-share/export, and keyboard selection.
+extra effects, GIF discovery and launcher shortcuts remain follow-up features.
+The current scope includes static stickers and local sound clips, main-app
+management, share/export and keyboard selection/preview.

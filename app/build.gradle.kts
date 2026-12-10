@@ -13,8 +13,8 @@ android {
         applicationId = "cool.gravitas.palette"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17; isCoreLibraryDesugaringEnabled = true }
@@ -36,6 +36,8 @@ dependencies {
     implementation(project(":keyboard"))
     implementation(project(":media-core"))
     implementation(project(":feature-stickers"))
+    implementation(project(":feature-sounds"))
+    implementation(project(":media-playback"))
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation("androidx.core:core-ktx:1.16.0")
     androidTestImplementation(project(":keyboard-media"))

@@ -8,7 +8,8 @@ data class PaletteFeature(val id: String, val title: String, val formats: Map<St
 
 object PaletteFeatures {
     val stickers = PaletteFeature("stickers", "Stickers", mapOf("image/png" to "png"))
-    val installed = listOf(stickers)
+    val sounds = PaletteFeature("sounds", "Sounds", mapOf("audio/wav" to "wav"))
+    val installed = listOf(stickers, sounds)
 }
 
 data class MediaItem(
@@ -22,6 +23,7 @@ data class MediaItem(
     val favorite: Boolean = false,
     val lastUsedAt: Long = 0,
     val extension: String = "png",
+    val durationMs: Long = 0,
 )
 
 enum class LibraryFilter { ALL, FAVORITES, RECENT }

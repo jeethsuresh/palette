@@ -134,6 +134,8 @@ class StudioIcon(private val name: String, private var color: Int, private val s
             "erase" -> { path(3f,14f,13f,4f,21f,12f,11f,22f,7f,22f,3f,18f,3f,14f); path(8f,9f,16f,17f) }
             "restore" -> { canvas.drawArc(RectF(4f,4f,20f,20f), -80f, 290f, false, paint); path(3f,4f,3f,10f,9f,10f); path(9f,12f,15f,12f); path(12f,9f,12f,15f) }
             "heart" -> { val p=Path(); p.moveTo(12f,21f); p.cubicTo(-5f,10f,4f,-2f,12f,6f); p.cubicTo(20f,-2f,29f,10f,12f,21f); canvas.drawPath(p,paint) }
+            "play" -> { path(8f,4f,20f,12f,8f,20f,8f,4f) }
+            "check" -> { path(5f,12f,10f,17f,20f,6f) }
             "keyboard" -> { canvas.drawRoundRect(2f,5f,22f,19f,3f,3f,paint); for (y in 9..13 step 4) for (x in 6..18 step 4) canvas.drawPoint(x.toFloat(),y.toFloat(),paint); path(8f,16f,16f,16f) }
             "share" -> { path(12f,15f,12f,3f); path(7f,8f,12f,3f,17f,8f); path(5f,12f,5f,21f,19f,21f,19f,12f) }
             "download" -> { path(12f,3f,12f,16f); path(7f,11f,12f,16f,17f,11f); path(4f,19f,4f,22f,20f,22f,20f,19f) }

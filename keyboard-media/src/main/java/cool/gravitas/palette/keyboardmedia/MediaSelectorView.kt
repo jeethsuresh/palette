@@ -17,6 +17,7 @@ import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import cool.gravitas.palette.media.*
+import cool.gravitas.palette.playback.ClipPlayer
 import cool.gravitas.palette.ui.StudioStyle as S
 import java.util.concurrent.Executors
 
@@ -27,6 +28,14 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
     private var generation = 0
     private var query = ""
     private var filter = LibraryFilter.ALL
+    private var feature = PaletteFeatures.stickers
+    private val featureButtons = mutableMapOf<String, Button>()
+    private val playButtons = mutableMapOf<String, Pair<String, Button>>()
+    private val player = ClipPlayer(context).apply {
+        onError = { message(it) }
+        onChanged = { refreshPlayback() }
+        onStarted = { id -> worker.execute { runCatching { MediaRepository(context).markUsed(id) } } }
+    }
     private val body = LinearLayout(context).apply { orientation = VERTICAL }
     private val queryRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; visibility = GONE }
     private var keyboardHeight = 0
@@ -47,14 +56,20 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
         setPadding(dp(8), dp(6), dp(8), dp(4))
         visibility = GONE
         val row = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        row.addView(S.label(context, "Stickers", 18f, bold = true), LayoutParams(0, dp(44), 1f))
-        row.addView(button("Search") { startSearch() }, LayoutParams(dp(80), dp(44)))
+        PaletteFeatures.installed.forEach { value ->
+            val tab = button(value.title) {
+                player.stop(); feature = value; query = ""; filter = LibraryFilter.ALL; refresh()
+            }.apply { textSize = 11f; setPadding(dp(3), dp(4), dp(3), dp(4)) }
+            featureButtons[value.id] = tab; row.addView(tab, LayoutParams(0, dp(44), 1f))
+        }
+        row.addView(button("Search") { startSearch() }, LayoutParams(dp(68), dp(44)))
         row.addView(button("Manage") {
             context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
-                it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                it.putExtra("palette_feature", feature.id)
+                it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 try { context.startActivity(it) } catch (_: Exception) { message("Open Palette from your app list") }
             }
-        }, LayoutParams(dp(80), dp(44)).apply { marginStart = dp(4) })
+        }, LayoutParams(dp(68), dp(44)).apply { marginStart = dp(4) })
         body.addView(row)
         prompt.setTextColor(S.ink); prompt.textSize = 14f
         prompt.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
@@ -81,7 +96,7 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
     fun attach(service: InputMethodService, onSearchChanged: Runnable) { ime = service; changed = onSearchChanged; refreshForEditor() }
 
     fun refreshForEditor() {
-        close()
+        close(); feature = PaletteFeatures.stickers
         val info = ime?.currentInputEditorInfo
         val type = info?.inputType ?: InputType.TYPE_NULL
         val variation = type and InputType.TYPE_MASK_VARIATION
@@ -111,7 +126,7 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
 
     private fun startSearch() {
         if (!searching) return
-        editingQuery = true
+        player.stop(); editingQuery = true
         updateMode(); changed.run(); refresh()
     }
 
@@ -131,7 +146,7 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
     }
 
     fun close() {
-        generation++
+        generation++; player.stop(); playButtons.clear()
         val wasOpen = searching
         searching = false; editingQuery = false; query = ""
         visibility = GONE; results.removeAllViews(); prompt.text = ""; status.text = ""
@@ -149,23 +164,31 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
         if (!searching || !unlocked()) { close(); return }
         val ticket = ++generation
         filterButtons.forEach { (value, button) -> S.select(button, value == filter) }
-        prompt.text = if (query.isEmpty()) "Search stickers · type below" else "Search stickers: $query"
+        featureButtons.forEach { (id, button) -> S.select(button, id == feature.id) }
+        results.columnCount = if (feature.id == "sounds") 1 else 4
+        prompt.text = if (query.isEmpty()) "Search ${feature.title.lowercase()} · type below" else "Search ${feature.title.lowercase()}: $query"
         if (editingQuery) return
-        val requestedQuery = query; val requestedFilter = filter
+        val requestedQuery = query; val requestedFilter = filter; val requestedFeature = feature
         worker.execute {
             try {
                 val repository = MediaRepository(context)
-                val entries = repository.list().search(PaletteFeatures.stickers.id, requestedQuery, requestedFilter).take(80)
-                val images = entries.map { item -> item to BitmapFactory.decodeFile(repository.file(item).path, BitmapFactory.Options().apply { inSampleSize = 4 }) }
+                val entries = repository.list().search(requestedFeature.id, requestedQuery, requestedFilter).take(80)
+                val images = entries.map { item -> item to if (requestedFeature.id == "stickers") BitmapFactory.decodeFile(repository.file(item).path, BitmapFactory.Options().apply { inSampleSize = 4 }) else null }
                 post {
                     if (!searching || ticket != generation || !unlocked()) { images.forEach { it.second?.recycle() }; return@post }
-                    results.removeAllViews()
+                    results.removeAllViews(); playButtons.clear()
                     status.text = when {
-                        !supportsImages() -> "This field cannot insert stickers. Share one from Palette instead."
-                        entries.isEmpty() -> "No stickers here yet. Create or import one in Palette."
+                        requestedFeature.id == "sounds" && !supportsMime("audio/wav") -> "This field can’t attach sounds. Play here, or share from Palette."
+                        requestedFeature.id == "stickers" && !supportsMime("image/png") -> "This field cannot insert stickers. Share one from Palette instead."
+                        entries.isEmpty() -> "No ${requestedFeature.title.lowercase()} here yet. Create or import one in Palette."
+                        requestedFeature.id == "sounds" -> "Play previews here · Insert attaches · hold to favorite"
                         else -> if (requestedQuery.isEmpty()) "Tap to insert · hold to favorite" else "“$requestedQuery” · tap to insert"
                     }
                     images.forEachIndexed { index, (item, bitmap) ->
+                        if (requestedFeature.id == "sounds") {
+                            results.addView(soundCard(item, repository, index), GridLayout.LayoutParams().apply { width = -1; height = dp(78); setMargins(dp(2), dp(3), dp(2), dp(3)) })
+                            return@forEachIndexed
+                        }
                         results.addView(ImageButton(context).apply {
                             setImageBitmap(bitmap); scaleType = ImageView.ScaleType.FIT_CENTER
                             setPadding(dp(8), dp(5), dp(8), dp(5))
@@ -180,14 +203,42 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
                             }
                         }, cell())
                     }
-                    repeat((4 - images.size % 4) % 4) { results.addView(Space(context), cell()) }
+                    if (requestedFeature.id == "stickers") repeat((4 - images.size % 4) % 4) { results.addView(Space(context), cell()) }
                 }
             } catch (_: Exception) { post { if (ticket == generation) status.text = "Library unavailable. Close and reopen stickers to retry." } }
         }
     }
 
-    private fun supportsImages() = ime?.currentInputEditorInfo?.let {
-        MediaDeliveryPolicy.accepts("image/png", EditorInfoCompat.getContentMimeTypes(it).toList())
+    private fun soundCard(item: MediaItem, repository: MediaRepository, index: Int): View {
+        val row = LinearLayout(context).apply {
+            orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = S.ripple(context, S.tiles[index % S.tiles.size], 18)
+            setPadding(dp(8), dp(4), dp(6), dp(4)); contentDescription = "Sound ${item.name}"
+            setOnLongClickListener { worker.execute { runCatching { repository.toggleFavorite(item.id) }; post { if (searching) refresh() } }; true }
+        }
+        row.addView(S.label(context, (if (item.favorite) "★ " else "") + item.name, 13f, bold = true).apply {
+            maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+        }, LayoutParams(0, -2, 1f))
+        val play = button("Play") {
+            if (searching && unlocked()) player.toggle(item.id, repository.file(item)) else close()
+        }.apply { contentDescription = "Play sound ${item.name}" }
+        playButtons[item.id] = item.name to play
+        row.addView(play, LayoutParams(dp(64), dp(44)))
+        row.addView(button("Insert") { insert(item) }.apply {
+            contentDescription = "Insert sound ${item.name}"; isEnabled = supportsMime(item.mimeType)
+        }, LayoutParams(dp(64), dp(44)).apply { marginStart = dp(4) })
+        refreshPlayback(); return row
+    }
+    private fun refreshPlayback() {
+        playButtons.forEach { (id, pair) ->
+            val active = player.activeKey == id; pair.second.isActivated = active && player.isPlaying; pair.second.text = if (active) "Stop" else "Play"
+            pair.second.contentDescription = "${if (active) "Stop" else "Play"} sound ${pair.first}"
+        }
+    }
+    override fun onDetachedFromWindow() { player.stop(); super.onDetachedFromWindow() }
+
+    private fun supportsMime(mime: String) = ime?.currentInputEditorInfo?.let {
+        MediaDeliveryPolicy.accepts(mime, EditorInfoCompat.getContentMimeTypes(it).toList())
     } ?: false
 
     private fun insert(item: MediaItem) {
@@ -195,7 +246,8 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
         val info = service.currentInputEditorInfo ?: return
         val connection = service.currentInputConnection ?: return
         if (!searching || !unlocked()) { close(); return }
-        if (!supportsImages()) { message("This field cannot insert stickers. Share it from Palette."); return }
+        if (!supportsMime(item.mimeType)) { message("This field cannot attach this ${if (item.featureId == "sounds") "sound" else "sticker"}. Share it from Palette."); return }
+        player.stop()
         try {
             val repository = MediaRepository(context)
             val current = repository.find(item.id) ?: error("Removed sticker")
@@ -204,9 +256,9 @@ class MediaSelectorView(context: Context, attrs: AttributeSet?) : LinearLayout(c
             val accepted = InputConnectionCompat.commitContent(connection, info, content, InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)
             if (accepted) {
                 worker.execute { try { repository.markUsed(current.id) } catch (_: Exception) { /* Insertion already succeeded. */ } }
-                message("Sticker inserted")
-            } else message("This app declined the sticker. Share it from Palette instead.")
-        } catch (_: Exception) { message("Could not insert this sticker. Open Palette to check it.") }
+                message(if (item.featureId == "sounds") "Sound attached" else "Sticker inserted")
+            } else message("This app declined the attachment. Share it from Palette instead.")
+        } catch (_: Exception) { message("Could not attach this item. Open Palette to check it.") }
     }
 
     private fun message(text: String) { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() }
