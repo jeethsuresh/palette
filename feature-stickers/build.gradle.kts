@@ -9,9 +9,9 @@ android {
 }
 dependencies {
     implementation(project(":studio-ui"))
+    implementation("org.opencv:opencv:4.13.0")
     implementation(project(":media-core"))
     implementation("androidx.exifinterface:exifinterface:1.4.1")
-    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

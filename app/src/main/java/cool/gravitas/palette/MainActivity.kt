@@ -287,13 +287,13 @@ class MainActivity : Activity() {
 
     private fun autoCutout(draft: StickerDraft) {
         if (session.busy) return
-        if (!draft.document.hasContent) { message("Nothing selected yet. Paint a mask or restore part of the photo."); return }
+        if (!draft.document.canCutout) { message("Everything is erased. Unmark an area before running cutout again."); return }
         session.busy = true; session.notice = "Finding the subject…"
         hideKeyboard(); render()
         try {
-            val processor = StickerSegmentation.create()
+            val processor = StickerSegmentation.create(applicationContext)
             StickerSegmentation.run(draft.document, processor, {
-                main.post { session.busy = false; session.notice = "Cut out. Looking good."; session.changed?.invoke() }
+                main.post { session.busy = false; session.notice = "Cutout updated. Refine and run again."; session.changed?.invoke() }
             }, { error ->
                 main.post {
                     session.busy = false
@@ -301,7 +301,7 @@ class MainActivity : Activity() {
                     session.changed?.invoke()
                 }
             })
-        } catch (_: Exception) { session.busy = false; session.notice = "Automatic cutout is unavailable. You can still make a sticker with Mask, Erase and Restore."; render() }
+        } catch (_: Exception) { session.busy = false; session.notice = "Automatic cutout is unavailable. You can still make a sticker with Mask, Erase and Unmark."; render() }
     }
 
     private fun save(draft: StickerDraft) {
@@ -380,7 +380,7 @@ class MainActivity : Activity() {
             setTextColor(S.ink); setHintTextColor(S.muted); background = S.shape(this@MainActivity, Color.WHITE, 18, S.line); setPadding(dp(16), dp(12), dp(16), dp(12))
         }, full(64))
         content.addView(received, full(120))
-        content.addView(text("Tap Stickers above the keys. While the selector is open, typing searches your library. Close it with ABC to type in the app again.\n\nThis test field accepts PNG stickers and never sends anything. Other apps decide whether their own fields accept images.\n\nPhoto editing stays in Palette. Saved PNGs are local. Automatic cutout uses Google Play services; manual cutout and the saved library work offline.", 14f))
+        content.addView(text("Tap Stickers above the keys. While the selector is open, typing searches your library. Close it with ABC to type in the app again.\n\nThis test field accepts PNG stickers and never sends anything. Other apps decide whether their own fields accept images.\n\nPhoto editing stays in Palette. Saved PNGs are local. Automatic cutout and your saved library work offline. Photos stay on your device.", 14f))
     }
 
     @Deprecated("Activity result API")
