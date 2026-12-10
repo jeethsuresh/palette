@@ -11,7 +11,9 @@ import android.net.Uri
 import android.os.*
 import android.provider.Settings
 import android.text.Editable
+import android.text.TextUtils
 import android.text.TextWatcher
+import android.util.LruCache
 import android.view.*
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
@@ -34,6 +36,8 @@ internal class Session {
     val soundDrafts = mutableMapOf<String, SoundDraft>()
     val soundDetails = mutableMapOf<String, SoundDetails>()
     val soundBrowse = SoundBrowseState()
+    val compositions = mutableMapOf<String, CompositionDraft>()
+    val draftCount get() = drafts.size + compositions.size + soundDrafts.size
     var items = emptyList<MediaItem>()
     var query = ""
     var page = 0
@@ -102,6 +106,9 @@ class MainActivity : Activity() {
         out.putString("export", exportId)
         val destination = session.history.current
         out.putString("screen", destination.screen); out.putString("id", destination.id)
+        if (destination.screen == "composition") {
+            session.compositions[destination.id]?.let { out.putBundle("composition", it.saveState()) }
+        }
         if (destination.screen == "editor") session.drafts[destination.id]?.let { draft ->
             val folder = File(cacheDir, "draft-${draft.id}").apply { mkdirs() }
             StickerDraftFiles.save(folder, draft.document)
@@ -142,7 +149,15 @@ class MainActivity : Activity() {
                 return
             }
             val id = state.getString("draft")
-            if (id != null && UUID.fromString(id).toString() == id) {
+            val composition = state.getBundle("composition")
+            if (composition != null && state.getString("screen") == "composition") {
+                val draftId = requireNotNull(state.getString("id"))
+                val (draft, missingLayers) = CompositionDraft.restore(draftId, composition, repository)
+                session.compositions[draftId] = draft
+                restoreDetail(draft.sourceId)
+                session.history.visit(Destination("composition", draftId))
+                if (missingLayers) session.notice = "Some layers could not be restored because their stickers are unavailable."
+            } else if (id != null && UUID.fromString(id).toString() == id) {
                 val folder = File(cacheDir, "draft-$id")
                 val document = StickerDraftFiles.load(folder).apply { outline = state.getInt("outline", 10) }
                 session.drafts[id] = StickerDraft(id, document, state.getString("name").orEmpty(), state.getString("tags").orEmpty(), state.getString("collection") ?: "My stickers",
@@ -150,10 +165,15 @@ class MainActivity : Activity() {
                     brushSize = state.getInt("brush", 36).coerceIn(5, 75), subtractMask = state.getBoolean("subtractMask"))
                 session.history.visit(Destination("editor", id))
             } else if (state.getString("screen") == "detail") {
-                val selected = state.getString("id").orEmpty()
-                if (repository.find(selected) != null) session.history.visit(Destination("detail", selected))
+                restoreDetail(state.getString("id").orEmpty())
             } else if (state.getString("screen") == "setup") session.history.visit(Destination("setup"))
         } catch (_: Exception) { session.notice = "The draft could not be restored. Your saved media is safe." }
+    }
+
+    private fun restoreDetail(id: String) {
+        val item = repository.find(id) ?: return
+        if (session.items.none { it.id == id }) session.items = session.items + item
+        session.history.visit(Destination("detail", id))
     }
 
     private fun reloadLibrary() {
@@ -176,13 +196,14 @@ class MainActivity : Activity() {
         "sound-editor" -> session.soundDrafts.containsKey(destination.id)
         "sound-detail" -> session.items.any { it.id == destination.id && it.featureId == PaletteFeatures.sounds.id }
         "editor" -> session.drafts.containsKey(destination.id)
+        "composition" -> session.compositions.containsKey(destination.id)
         "detail" -> session.items.any { it.id == destination.id }
         else -> true
     }
     private fun goBack() {
         if (modal?.isShowing == true) { modal?.dismiss(); return }
         if (session.busy) return
-        if (session.history.current.screen in listOf("editor", "sound-editor")) {
+        if (session.history.current.screen in setOf("editor", "composition", "sound-editor")) {
             soundPlayer.stop()
             confirm("Leave the editor?", "Your draft is kept. Forward returns to it.", "Keep draft & go back") { stepBack() }
         } else stepBack()
@@ -236,6 +257,7 @@ class MainActivity : Activity() {
             "sound-detail" -> session.items.find { it.id == session.history.current.id && it.featureId == PaletteFeatures.sounds.id }?.let { soundDetail(it) } ?: soundsLibrary()
             "library" -> library()
             "editor" -> session.drafts[session.history.current.id]?.let { editor(it) } ?: library()
+            "composition" -> session.compositions[session.history.current.id]?.let { composition(it) } ?: library()
             "detail" -> session.items.find { it.id == session.history.current.id }?.let { detail(it) } ?: library()
             "setup" -> setup()
         }
@@ -255,6 +277,9 @@ class MainActivity : Activity() {
         content.addView(button("Create a sticker", true, "add") { choosePhoto() }, full(56))
         session.drafts.values.forEach { draft ->
             content.addView(button("Continue draft · ${draft.name.ifBlank { "Untitled" }}") { navigate(Destination("editor", draft.id)) }, full(44))
+        }
+        session.compositions.values.forEach { draft ->
+            content.addView(button("Continue composition · ${draft.name.ifBlank { "Untitled" }}") { navigate(Destination("composition", draft.id)) }, full(48))
         }
         val filters = row()
         listOf("All" to LibraryFilter.ALL, "Favorites" to LibraryFilter.FAVORITES, "Recent" to LibraryFilter.RECENT).forEach { (title, value) ->
@@ -311,14 +336,14 @@ class MainActivity : Activity() {
 
     private fun choosePhoto() {
         if (session.busy) return
-        if (session.drafts.size + session.soundDrafts.size >= 3) { message("Finish or discard an open draft before creating another"); return }
+        if (session.draftCount >= 3) { message("Finish or discard an open draft before creating another"); return }
         try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { type = "image/*"; addCategory(Intent.CATEGORY_OPENABLE); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }, PICK_PHOTO) }
         catch (_: Exception) { message("No photo picker is available on this device") }
     }
 
     private fun importPhoto(uri: Uri) {
         if (session.busy) return
-        if (session.drafts.size + session.soundDrafts.size >= 3) { message("Finish or discard an open draft before importing another"); return }
+        if (session.draftCount >= 3) { message("Finish or discard an open draft before importing another"); return }
         session.busy = true; session.notice = "Opening photo…"; render()
         worker.execute {
             try {
@@ -331,7 +356,12 @@ class MainActivity : Activity() {
 
     private fun editor(draft: StickerDraft) {
         root.addView(StickerEditorView(this, draft, session.busy,
-            onSave = { save(draft) },
+            onSave = {
+                saveSticker(draft.name, draft.tags, draft.collection, draft.document::png) {
+                    session.drafts.remove(draft.id)
+                    File(cacheDir, "draft-${draft.id}").deleteRecursively()
+                }
+            },
             onAutoCutout = { autoCutout(draft) },
             onDiscard = {
                 confirm("Discard this draft?", "Your saved stickers are kept.", "Discard") {
@@ -370,21 +400,141 @@ class MainActivity : Activity() {
         } catch (_: Exception) { session.busy = false; session.notice = "Automatic cutout is unavailable. You can still make a sticker with Mask, Erase and Unmark."; render() }
     }
 
-    private fun save(draft: StickerDraft) {
+    private fun saveSticker(name: String, tags: String, collection: String, png: () -> ByteArray, finishDraft: () -> Unit) {
         if (session.busy) return
-        if (draft.name.isBlank()) { message("Give your sticker a name first"); return }
+        if (name.isBlank()) { message("Give your sticker a name first"); return }
         hideKeyboard(); session.busy = true; session.notice = "Saving sticker…"; render()
         worker.execute {
             try {
-                val item = repository.save(PaletteFeatures.stickers, "image/png", draft.document.png(), draft.name, draft.tags.split(','), draft.collection)
-                val items = repository.list()
+                val item = repository.save(PaletteFeatures.stickers, "image/png", png(), name, tags.split(','), collection)
                 main.post {
-                    session.busy = false; session.items = items; session.notice = null; session.drafts.remove(draft.id); session.celebrateSave = true
-                    File(cacheDir, "draft-${draft.id}").deleteRecursively()
+                    session.busy = false; session.items = session.items + item; session.notice = null; session.celebrateSave = true
+                    finishDraft()
                     session.history.reset(Destination("library")); session.history.visit(Destination("detail", item.id)); session.changed?.invoke()
                 }
             } catch (error: Exception) { main.post { session.busy = false; session.notice = error.message ?: "Could not save. Your draft is kept; try again."; session.changed?.invoke() } }
         }
+    }
+
+    private fun openComposition(item: MediaItem) {
+        if (session.draftCount >= 3) {
+            message("Finish or discard an open draft before starting another")
+            return
+        }
+        val draft = CompositionDraft(UUID.randomUUID().toString(), item.id, "${item.name} remix", collection = item.collection)
+        if (!addLayer(draft, item)) return
+        session.compositions[draft.id] = draft
+        navigate(Destination("composition", draft.id))
+    }
+
+    private fun addLayer(draft: CompositionDraft, item: MediaItem): Boolean = try {
+        draft.document.add(item.id, item.name, repository.file(item))
+        true
+    } catch (error: IllegalArgumentException) {
+        message(error.message ?: "Could not open this sticker")
+        false
+    }
+
+    private fun composition(draft: CompositionDraft) {
+        root.addView(StickerCompositionView(
+            this, draft.document, session.busy,
+            onAdd = { pickLayer(draft) },
+            onSave = { nameComposition(draft) },
+            onDiscard = {
+                confirm("Discard this draft?", "Your saved stickers are kept.", "Discard") {
+                    session.compositions.remove(draft.id)
+                    session.history.reset(Destination("library"))
+                    session.items.find { it.id == draft.sourceId }?.let { session.history.visit(Destination("detail", it.id)) }
+                    render()
+                }
+            },
+        ), LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+
+    private fun pickLayer(draft: CompositionDraft) {
+        val content = dialogFields()
+        val thumbnails = LruCache<String, Bitmap>(64)
+        val stickerAdapter = object : ArrayAdapter<MediaItem>(this, android.R.layout.simple_list_item_1) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val item = requireNotNull(getItem(position))
+                val entry = convertView as? LinearLayout ?: row().apply {
+                    minimumHeight = dp(60)
+                    addView(ImageView(this@MainActivity).apply {
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        background = S.shape(this@MainActivity, S.lilac, 10)
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) })
+                    addView(S.label(this@MainActivity, "", 15f).apply {
+                        maxLines = 2
+                        ellipsize = TextUtils.TruncateAt.END
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                }
+                val thumbnail = thumbnails.get(item.id) ?: BitmapFactory.decodeFile(
+                    repository.file(item).path, BitmapFactory.Options().apply { inSampleSize = 4 },
+                )?.also { thumbnails.put(item.id, it) }
+                (entry.getChildAt(0) as ImageView).setImageBitmap(thumbnail)
+                (entry.getChildAt(1) as TextView).text = item.name
+                return entry
+            }
+        }
+        fun filter(query: String) {
+            stickerAdapter.setNotifyOnChange(false)
+            stickerAdapter.clear()
+            stickerAdapter.addAll(session.items.search(PaletteFeatures.stickers.id, query))
+            stickerAdapter.notifyDataSetChanged()
+        }
+        content.addView(field("Search stickers", "", ::filter), full(52))
+        val empty = S.label(this, "No matching stickers", 14f, S.muted).apply { gravity = Gravity.CENTER }
+        val list = ListView(this).apply {
+            adapter = stickerAdapter
+            emptyView = empty
+            setOnItemClickListener { _, _, position, _ ->
+                val item = requireNotNull(stickerAdapter.getItem(position))
+                if (addLayer(draft, item)) {
+                    modal?.dismiss()
+                    render()
+                }
+            }
+        }
+        content.addView(FrameLayout(this).apply { addView(list); addView(empty) },
+            LinearLayout.LayoutParams(-1, dp(minOf(320, resources.configuration.screenHeightDp / 2))))
+        filter("")
+        showEditorDialog(AlertDialog.Builder(this).setTitle("Add a sticker").setView(content).setNegativeButton("Cancel", null))
+    }
+
+    private fun nameComposition(draft: CompositionDraft) {
+        val content = dialogFields()
+        val name = field("Sticker name", draft.name) { draft.name = it }
+        content.addView(name, full(52))
+        content.addView(field("Tags (optional, comma-separated)", draft.tags) { draft.tags = it }, full(52))
+        content.addView(field("Collection", draft.collection) { draft.collection = it }, full(52))
+        val dialog = showEditorDialog(AlertDialog.Builder(this).setTitle("Save as new sticker")
+            .setView(ScrollView(this).apply { addView(content) })
+            .setNegativeButton("Cancel", null).setPositiveButton("Save sticker", null))
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (draft.name.isBlank()) {
+                name.error = "Enter a sticker name"
+                name.requestFocus()
+            } else {
+                dialog.dismiss()
+                saveSticker(draft.name, draft.tags, draft.collection, draft.document::png) {
+                    session.compositions.remove(draft.id)
+                }
+            }
+        }
+    }
+
+    private fun dialogFields() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        isFocusableInTouchMode = true
+        setPadding(dp(20), dp(8), dp(20), dp(8))
+        requestFocus()
+    }
+
+    private fun showEditorDialog(builder: AlertDialog.Builder): AlertDialog = builder.show().also {
+        modal = it
+        it.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        ModalEdgeNavigation.install(it)
     }
 
     private fun detail(item: MediaItem) {
@@ -393,6 +543,7 @@ class MainActivity : Activity() {
         scroll.addView(S.eyebrow(this, "FRESH FROM YOUR STUDIO"))
         scroll.addView(S.label(this, item.name, 32f, bold = true))
         scroll.addView(S.label(this, item.collection + if (item.tags.isEmpty()) "" else " · " + item.tags.joinToString(", "), 14f, S.muted))
+        scroll.addView(button("Open in Studio", true, "add") { openComposition(item) }, full(56))
         scroll.addView(ImageView(this).apply {
             setImageBitmap(BitmapFactory.decodeFile(repository.file(item).path)); scaleType = ImageView.ScaleType.FIT_CENTER
             background = S.shape(this@MainActivity, S.lilac, 28); setPadding(dp(24), dp(24), dp(24), dp(24)); contentDescription = item.name
@@ -435,14 +586,14 @@ class MainActivity : Activity() {
     }
     private fun chooseSound() {
         if (session.busy) return
-        if (session.drafts.size + session.soundDrafts.size >= 3) { message("Finish or discard an open draft before importing another"); return }
+        if (session.draftCount >= 3) { message("Finish or discard an open draft before importing another"); return }
         soundPlayer.stop()
         try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { type = "audio/*"; addCategory(Intent.CATEGORY_OPENABLE); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }, PICK_SOUND) }
         catch (_: Exception) { message("No audio picker is available") }
     }
     private fun importSound(uri: Uri) {
         if (session.busy) return
-        if (session.drafts.size + session.soundDrafts.size >= 3) { message("Finish or discard an open draft before importing another"); return }
+        if (session.draftCount >= 3) { message("Finish or discard an open draft before importing another"); return }
         soundPlayer.stop(); hideKeyboard()
         if (session.history.current.screen != "sounds") session.history.visit(Destination("sounds"))
         session.busy = true; session.notice = "Opening sound…"; render()
@@ -509,7 +660,7 @@ class MainActivity : Activity() {
     }
     private fun copySound(item: MediaItem) {
         if (session.busy) return
-        if (session.drafts.size + session.soundDrafts.size >= 3) { message("Finish or discard an open draft first"); return }
+        if (session.draftCount >= 3) { message("Finish or discard an open draft first"); return }
         soundPlayer.stop(); session.busy = true; session.notice = "Opening a copy…"; render()
         val id = UUID.randomUUID().toString(); val folder = File(cacheDir, "sound-draft-$id")
         worker.execute {

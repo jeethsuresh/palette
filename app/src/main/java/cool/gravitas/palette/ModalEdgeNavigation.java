@@ -16,8 +16,9 @@ final class ModalEdgeNavigation {
     @android.annotation.TargetApi(34)
     private static final class Api34 {
         static void install(Dialog dialog) {
+            // An IME registered after the dialog gets Back first while its keyboard is visible.
             dialog.getWindow().getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_OVERLAY, new OnBackAnimationCallback() {
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT, new OnBackAnimationCallback() {
                     private boolean right;
                     @Override public void onBackStarted(BackEvent event) { right = event.getSwipeEdge() == BackEvent.EDGE_RIGHT; }
                     @Override public void onBackCancelled() { right = false; }
