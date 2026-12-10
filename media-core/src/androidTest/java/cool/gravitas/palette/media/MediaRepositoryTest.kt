@@ -54,4 +54,18 @@ class MediaRepositoryTest {
         } finally { MediaRepository.removeObserver(observer) }
     }
 
+    @Test fun soundsKeepTheirOwnMetadataAndRenameWithoutChangingAssetOrStickerData() = isolated { context, folder ->
+        val repo=MediaRepository(context)
+        val sticker=repo.save(PaletteFeatures.stickers,"image/png",byteArrayOf(3),"cat",emptyList(),"")
+        val sound=repo.save(PaletteFeatures.sounds,"audio/wav",byteArrayOf(1,2,3),"",listOf(" pop "),"",1000)
+        assertEquals("Untitled sound",sound.name);assertEquals("My sounds",sound.collection)
+        repo.updateDetails(sound.id,"  Chime  ",listOf("bell","bell"),"Reactions")
+        val restored=MediaRepository(context).find(sound.id)!!
+        assertEquals("Chime",restored.name);assertEquals(1000L,restored.durationMs);assertEquals("wav",restored.extension)
+        assertEquals(listOf("bell"),restored.tags);assertArrayEquals(byteArrayOf(1,2,3),repo.file(restored).readBytes())
+        assertEquals(listOf(sticker),repo.list().search("stickers"));assertEquals(listOf(restored),repo.list().search("sounds","bell"))
+        val index=File(folder,"palette/library.json");val json=org.json.JSONObject(index.readText())
+        json.getJSONArray("items").getJSONObject(0).remove("duration");index.writeText(json.toString())
+        assertEquals(0L,MediaRepository(context).find(sticker.id)!!.durationMs)
+    }
 }

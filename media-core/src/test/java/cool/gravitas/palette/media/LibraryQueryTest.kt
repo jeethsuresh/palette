@@ -22,4 +22,11 @@ class LibraryQueryTest {
         assertFalse(MediaDeliveryPolicy.accepts("image/png", emptyList()))
         assertFalse(MediaDeliveryPolicy.accepts("image/png", listOf("image/jpeg", "audio/*")))
     }
+    @Test fun audioDeliveryNeverFallsBackToAClientThatOnlyAcceptsImages() {
+        assertTrue(MediaDeliveryPolicy.accepts("audio/wav", listOf("audio/*")))
+        assertTrue(MediaDeliveryPolicy.accepts("audio/wav", listOf("audio/wav")))
+        assertFalse(MediaDeliveryPolicy.accepts("audio/wav", listOf("image/*")))
+        assertFalse(MediaDeliveryPolicy.accepts("audio/wav", emptyList()))
+        assertEquals("wav", PaletteFeatures.sounds.formats["audio/wav"])
+    }
 }

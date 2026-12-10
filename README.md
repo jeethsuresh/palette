@@ -1,6 +1,6 @@
 # Palette
 
-An Android sticker workshop and a system keyboard for using your collection. Android 8.0+.
+An Android sticker and sound workshop with a system keyboard for using your collection. Android 8.0+.
 
 Palette Keyboard is an independent copy of Glyph Keyboard from
 [`jeethsuresh/launcher`](https://github.com/jeethsuresh/launcher), commit
@@ -48,8 +48,29 @@ services, a network connection or a model download. The universal APK is larger
 because it includes the model and native engine for all four supported
 architectures. Photos are downsampled to at most 1024 pixels per side for editing;
 model proposals use 320 pixels and graph-cut work is bounded to 512 pixels before
-mapping results back to the photo. There is no soundboard or GIF search in this
-version.
+mapping results back to the photo. GIF search is not included in this version.
+
+## Soundboard
+
+- Open **Sounds** in Palette and import an audio file, or share audio into Palette.
+- Preview the waveform and choose the clip’s start/end. Imports can be up to
+  60 seconds and 32 MB; saved clips are 0.05–30 seconds. Standard mono/stereo
+  MP3, M4A/AAC, OGG, WAV and FLAC use Android’s available decoders (8–48 kHz).
+- Save a name, tags and collection. Search, favorite, rename, reorganize,
+  share, export WAV or delete saved sounds. **Trim a copy** keeps the saved original.
+- In the keyboard’s media panel, choose **Sounds**. **Play** previews on the device;
+  **Insert** attaches the sound only when the receiving field advertises WAV or
+  `audio/*` support. Other fields can still preview; use Share from Palette to
+  attach in apps that do not support keyboard audio insertion.
+- Search stays local. Changing editors, closing the panel, navigation, screen-off
+  and audio-focus loss stop previews. Browsing, Back and Forward never play or send.
+
+Audio editing runs in `feature-sounds`; a small shared `media-playback` module
+owns previews. Saved clips are local PCM16 WAV files. The keyboard does not import
+or decode source audio. Android 15 can require a short media-playback foreground
+service for keyboard preview audio focus; its temporary notification, when shown by Android, has a Stop
+button and disappears when the preview ends. There is no microphone recording or
+network upload. GIF discovery remains a future feature module.
 
 ## Build
 
@@ -65,7 +86,7 @@ adb shell am start -n cool.gravitas.palette/.MainActivity
 On an Android 14+ emulator/device:
 
 ```sh
-./gradlew :app:connectedDebugAndroidTest :feature-stickers:connectedDebugAndroidTest :media-core:connectedDebugAndroidTest
+./gradlew :app:connectedDebugAndroidTest :feature-stickers:connectedDebugAndroidTest :feature-sounds:connectedDebugAndroidTest :media-core:connectedDebugAndroidTest
 ```
 
 Install the signed release from [Bazaar](https://apps.gravitas.cool/apps/palette)

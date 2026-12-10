@@ -1,3 +1,69 @@
+# Validation record — Palette 0.6.0
+
+Validated December 10, 2026 using pinned JDK 17, Gradle 8.12, SDK 35 and
+NDK 27.0.12077973, with a task-owned Android 15/API 35 x86_64 emulator at its
+native 320 × 640 resolution. This update includes the merged 0.5 layered editor.
+
+## Build and automated checks
+
+The required `testDebugUnitTest lintDebug assembleDebug` build and app/sound/media
+test APK assembly pass. All **25 JVM tests**, **11 release-helper tests** and
+source version/changelog validation for **0.6.0 (6)** pass.
+
+All **13 relevant Android device tests** pass:
+
+- Two soundboard app tests exercise actual audio import, accessibility-driven
+  trim controls, native MediaPlayer preview, OS left Back/right Forward, retained
+  drafts through recreation, a five-second WAV save, metadata changes without
+  altering audio bytes, favorites, deletion, and prevention of duplicate saves.
+  The keyboard test uses a separate-UID receiving activity. It waits for a fully
+  laid-out sticker grid, switches to sounds and back, previews a twenty-second
+  clip, loses audio focus, verifies no automatic resume, explicitly replays/stops,
+  and delivers a WAV with a temporary URI read grant and matching provider MIME.
+  Unsupported fields disable Insert while retaining preview. Closing/reopening,
+  new editors and password fields preserve playback/privacy boundaries.
+- Three codec tests use Android's actual WAV extractor and AAC encoder/M4A muxer
+  followed by the production decoder. They check playable trimmed output and
+  rejection of malformed or overlong input.
+- Five repository tests cover durable media metadata, immutable audio bytes,
+  sanitized edits, favorites/recents/deletion, index/path validation and observers.
+- The three retained app flows exercise real soft-key/local-search behavior,
+  toolbar/grid geometry and editor boundaries; two actual cutout rounds with
+  rotation and OS navigation; and moving, resizing, reordering and saving a
+  two-sticker composition through rotation and Back/Forward without duplicate saves.
+
+The device regression exposed a real GridLayout mode-switch crash: reducing the
+column count while resolved sticker spans remained attached was invalid. The
+selector now clears those cells before changing layout. The final regression
+includes its own sticker fixture and waits for layout before switching modes.
+Fixture-only corrections also addressed native button capitalization, slider label
+ambiguity and IME readiness; no behavior assertions were removed or weakened.
+
+## Hands-on checks and limits
+
+The system audio picker imported a local three-second WAV. Export through
+Android's document picker preserved every PCM sample (16 kHz mono, 48,000 frames,
+96,044-byte canonical WAV). Share opened Android's chooser with a URI read grant.
+A separate-UID receiver accepted a keyboard WAV with temporary permission, and
+keyboard Manage opened the main Sounds library directly. Library, waveform editor
+and keyboard sound controls were visually reviewed at compact native resolution.
+
+Imports are bounded to 32 MB/60 seconds, 8–48 kHz mono/stereo; saved PCM16 WAV
+clips are 0.05–30 seconds. Compressed format support depends on the device's
+platform decoders. The keyboard has no import/editor dependency. No Internet,
+microphone or storage permission is added; optional Android 15 preview focus
+fallback uses normal media-playback foreground-service permissions. Audio focus
+was granted directly on this emulator, so that fallback was not forced.
+
+The emulator had no audio output device: native playback state, focus and audio
+content were verified, not acoustic output. Physical ARM devices, individual
+messaging apps, Android 8–14 and the Razr cover display were not runtime-tested.
+WAV insertion requires the receiving field's advertised audio support; main-app
+Share is the alternative. Original Glyph sources and the cutout models remain
+unchanged. Earlier sticker-engine validation is retained below.
+
+---
+
 # Validation record — Palette 0.4.0
 
 Validated December 9, 2026 with the pinned JDK 17, Gradle 8.12, SDK 35 and
