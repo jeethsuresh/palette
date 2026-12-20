@@ -79,7 +79,7 @@ fun createAboutSettings(context: Context) = listOf(
         val prefs = ctx.prefs()
         Preference(
             name = it.title,
-            description = stringResource(R.string.version_text, BuildConfig.VERSION_NAME),
+            description = appReleaseDetails(ctx),
             onClick = {
                 if (prefs.getBoolean(DebugSettings.PREF_SHOW_DEBUG_SETTINGS, Defaults.PREF_SHOW_DEBUG_SETTINGS) || BuildConfig.DEBUG)
                     return@Preference
