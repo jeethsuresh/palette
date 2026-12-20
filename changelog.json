@@ -1,1 +1,8 @@
-{"schemaVersion":1,"version":"0.7.0","versionCode":7,"changes":["Select a layer and tap Adjust to rotate it freely or turn it by 90 degrees.","Keep, remove or replace each layer’s white outline independently. Outline removal on older stickers may affect white edge detail.","Save the adjustments as a new sticker. New stickers retain outline-free artwork for future edits."]}
+{
+  "schemaVersion": 1,
+  "version": "0.7.1",
+  "versionCode": 8,
+  "changes": [
+    "See the installed app version and release date in Settings and keyboard preferences."
+  ]
+}

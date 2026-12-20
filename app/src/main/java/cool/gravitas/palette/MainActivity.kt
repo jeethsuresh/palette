@@ -709,6 +709,8 @@ class MainActivity : Activity() {
         content.addView(received, full(120))
         content.addView(audioStatus, full(-2))
         content.addView(text("Tap the sticker icon at the left of the keyboard toolbar to replace the keys with your collection. Choose Stickers or Sounds. Search opens local search typing; Done returns to results. Tap the keyboard icon to return to normal typing.\n\nThis test field accepts PNG stickers and WAV sounds and never sends or plays anything. Other apps decide whether their fields accept attachments.\n\nPhoto editing stays in Palette. Saved PNGs are local. Automatic cutout and your saved library work offline. Photos stay on your device.", 14f))
+        content.addView(S.eyebrow(this, "VERSION"))
+        content.addView(text(helium314.keyboard.settings.screens.appReleaseDetails(this), 16f))
     }
 
     @Deprecated("Activity result API")
